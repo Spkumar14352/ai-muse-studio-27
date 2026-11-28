@@ -126,7 +126,7 @@ function Landing() {
             </button>
           </div>
           <div className="mt-5 text-xs text-muted-foreground">
-            No card needed · Telugu, Hindi, Tamil, English and 100+ more languages
+            No card needed · Free plan: AI images, carousels &amp; captions · Video studio from the Creator plan
           </div>
 
           {/* Style samples */}
@@ -260,7 +260,7 @@ function Landing() {
           <div className="relative">
             <Rocket className="w-12 h-12 mx-auto text-white" />
             <h2 className="mt-4 text-3xl md:text-4xl font-bold">Start free with 50 credits</h2>
-            <p className="mt-3 text-muted-foreground">That's enough to try a full video. Upgrade only when you love it.</p>
+            <p className="mt-3 text-muted-foreground">That's enough to try AI images, carousels and captions. Video creation unlocks on the Creator plan.</p>
             <Link to="/auth" className="mt-8 inline-flex rounded-xl gradient-primary px-8 py-3.5 text-sm font-semibold text-white shadow-[var(--shadow-glow)]">
               Start free <Wand2 className="w-4 h-4 ml-2" />
             </Link>

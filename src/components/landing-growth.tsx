@@ -68,7 +68,7 @@ export function PainSection() {
             to="/auth"
             className="inline-flex items-center gap-1 rounded-xl gradient-primary px-7 py-3.5 text-sm font-semibold text-white shadow-[var(--shadow-glow)] hover:brightness-110 transition"
           >
-            Make my first video free · 50 credits
+            Start free · 50 credits
           </Link>
         </div>
       </div>
@@ -309,7 +309,7 @@ export function LeadMagnetSection() {
                 to="/auth"
                 className="inline-flex rounded-xl gradient-primary px-7 py-3.5 text-sm font-semibold text-white shadow-[var(--shadow-glow)]"
               >
-                Make my first video free →
+                Start free →
               </Link>
             </div>
           </div>
