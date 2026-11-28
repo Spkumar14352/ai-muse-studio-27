@@ -162,7 +162,7 @@ function LandingCard({ p, cycle, rate }: { p: PricingPlan; cycle: BillingCycle; 
         )}
       </ul>
       <Link
-        to={p.contactSales ? "/contact" : "/pricing"}
+        to={p.contactSales ? "/contact" : isFree ? "/auth" : "/pricing"}
         className={`mt-8 block text-center rounded-lg py-3 text-sm font-medium ${
           p.contactSales
             ? "bg-[color:var(--brand-orange)] text-black hover:opacity-90"

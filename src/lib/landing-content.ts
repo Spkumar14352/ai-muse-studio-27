@@ -152,7 +152,7 @@ export const REFUND_INELIGIBLE = [
 ];
 
 export const TRUST_BADGES: TrustBadge[] = [
-  { title: "Secure Payments", desc: "Razorpay + Stripe grade encryption on every transaction.", icon: "shield" },
+  { title: "Secure Payments", desc: "Pay securely through Razorpay — UPI, cards and net banking.", icon: "shield" },
   { title: "Commercial Usage", desc: "Use every output in client work and monetized content.", icon: "briefcase" },
   { title: "Instant Downloads", desc: "MP4, PNG, PDF, ZIP — one click, no watermarks.", icon: "download" },
   { title: "Lifetime Plans", desc: "Pay once, keep access forever. No recurring bills.", icon: "infinity" },
