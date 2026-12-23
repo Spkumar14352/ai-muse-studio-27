@@ -3,6 +3,7 @@
 // are counted once, test payments are kept apart, and missing data is shown as missing.
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "./supabase";
+import { confirmDialog } from "./confirm";
 import { count } from "./format";
 
 // ---------- types (mirror hq_portfolio's JSON) ----------
@@ -349,7 +350,7 @@ function Costs({ from, to, registry, say, onChange }: { from: string; to: string
     setF((s) => ({ ...s, amount: "", note: "" })); say("Cost added"); await load(); await onChange();
   };
   const remove = async (c: Cost) => {
-    if (!confirm(`Delete ${inr(c.amount_paise)} ${c.category} on ${c.cost_date}?`)) return;
+    if (!(await confirmDialog({ title: "Delete this cost?", body: `${inr(c.amount_paise)} ${c.category} on ${c.cost_date}`, confirmLabel: "Delete", tone: "danger" }))) return;
     const { error } = await supabase.from("hq_costs").delete().eq("id", c.id);
     if (error) return say(error.message);
     say("Deleted"); await load(); await onChange();
