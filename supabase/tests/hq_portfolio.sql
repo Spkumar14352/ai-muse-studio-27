@@ -98,6 +98,7 @@ begin
   perform pg_temp.ok((p #>> '{payment_fees,paise}')::int = 1648 + 1180 and p #>> '{payment_fees,status}' = 'partial', 'fees: known fees summed, status partial (some payments have none)');
   perform pg_temp.ok(p #>> '{discounts,status}' = 'not_tracked' and p #> '{discounts,paise}' = 'null'::jsonb, 'discounts shown as not tracked, not zero');
   perform pg_temp.ok((p #>> '{advertising,paise}')::int = 50000 and p #>> '{advertising,status}' = 'ok', 'ad spend entered for the store');
+  perform pg_temp.ok((pg_temp.biz(hq_portfolio('2026-12-20', '2026-12-21'), 'prodx-digital') #>> '{advertising,status}') = 'partial', 'ad spend entered for 1 of 2 days: partial');
   perform pg_temp.ok(c #>> '{advertising,status}' = 'not_entered' and c #> '{advertising,paise}' = 'null'::jsonb, 'no ad spend entered for CreatorFlowAI: not_entered, not zero');
   -- CreatorFlowAI: plan 1599 + pack 655, but pack pay_DUP is the store's duplicate -> only 1599
   perform pg_temp.ok((c #>> '{revenue,gross_paise}')::int = 159900 and (c #>> '{revenue,subscription_paise}')::int = 159900 and (c #>> '{revenue,credits_paise}')::int = 0,
@@ -110,6 +111,8 @@ begin
   perform pg_temp.ok((j #>> '{totals,gross_paise}')::int = 69800 + 49900 + 49900 + 65500 + 159900 + 29900, 'portfolio total = sum of businesses, no double counting');
   perform pg_temp.ok((j #>> '{subscriptions,active_by_plan,0,count}')::int = 1 and (j #>> '{subscriptions,new_in_period}')::int = 1, 'subscription metrics: 1 active paid plan, free plans excluded');
   perform pg_temp.ok(j #>> '{subscriptions,mrr,status}' = 'not_tracked', 'MRR shown as not tracked');
+  perform pg_temp.ok(j #>> '{shared_costs,status}' = 'not_entered' and j #> '{shared_costs,paise}' = 'null'::jsonb, 'no shared costs entered: not_entered, not zero');
+  perform pg_temp.ok(p #>> '{other_costs,status}' = 'not_entered', 'other costs not entered');
 end $$;
 
 -- totals reconcile with the payment tables themselves
@@ -164,7 +167,7 @@ do $$ begin perform hq_portfolio('2026-12-20', '2026-12-20', 'both'); raise exce
 do $$
 declare d jsonb := hq_daily('2026-12-20', '2026-12-21', 'live', 'prodx-digital');
 begin
-  perform pg_temp.ok(jsonb_array_length(d) = 2, 'one row per IST day');
+  perform pg_temp.ok(jsonb_array_length(d) = 2 and d #>> '{0,date}' = '2026-12-20' and d #>> '{0,business_id}' = 'prodx-digital', 'one row per IST day, plain dates');
   perform pg_temp.ok((d #>> '{0,gross_paise}')::int = 69800 + 49900 + 49900 + 65500 and (d #>> '{1,net_paise}')::int = 49900 - 69800, 'daily series matches the period totals');
 end $$;
 

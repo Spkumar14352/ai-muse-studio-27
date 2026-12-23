@@ -301,7 +301,8 @@ begin
     order by b.sort_order
   ),
   costs as (
-    select coalesce(c.business_id, '*') as business_id, c.category, sum(c.amount_paise) as amount, count(*) as n
+    select coalesce(c.business_id, '*') as business_id, c.category, sum(c.amount_paise) as amount, count(*) as n,
+           count(distinct c.cost_date) as days
       from hq_costs c
      where c.cost_date between p_from and p_to and p_env = 'live'
        and (p_business is null or c.business_id = p_business or c.business_id is null)
@@ -319,6 +320,7 @@ begin
   brow as (
     select per.*,
       (select amount from costs c where c.business_id = per.id and c.category = 'advertising') as ads,
+      (select days from costs c where c.business_id = per.id and c.category = 'advertising') as ad_days,
       (select coalesce(sum(amount), 0) from costs c where c.business_id = per.id and c.category in ('software', 'other', 'payment_fees', 'ai_usage')) as other_costs,
       case when per.id = 'creatorflow' and p_env = 'live' then
         round((select credits from ai) * _credit_usd * _fx * 100 + (select usd from agents) * _fx * 100)::bigint end as ai_cost
@@ -345,19 +347,26 @@ begin
                          when r.fees > 0 then 'partial' else 'not_tracked' end,
           'sales_without_fee', r.fee_unknown),
         'discounts', jsonb_build_object('paise', null, 'status', 'not_tracked'),
+        -- ad spend is entered per day (₹0 = confirmed no spend); fewer entered days than the period = partial
         'advertising', jsonb_build_object('paise', r.ads,
-          'status', case when p_env = 'test' then 'not_applicable' when r.ads is null then 'not_entered' else 'ok' end),
+          'status', case when p_env = 'test' then 'not_applicable' when r.ads is null then 'not_entered'
+                         when r.ad_days < (p_to - p_from + 1) then 'partial' else 'ok' end,
+          'days_entered', coalesce(r.ad_days, 0), 'days_in_period', p_to - p_from + 1),
         'ai_usage', jsonb_build_object('paise', r.ai_cost,
           'status', case when p_env = 'test' then 'not_applicable' when r.ai_cost is not null then 'estimated' else 'not_tracked' end),
-        'other_costs', jsonb_build_object('paise', r.other_costs),
+        'other_costs', jsonb_build_object('paise', case when p_env = 'test' then null else r.other_costs end,
+          'status', case when p_env = 'test' then 'not_applicable' when r.other_costs > 0 then 'ok' else 'not_entered' end),
         'net_after_known_costs_paise', r.gross - r.refunds - r.fees - coalesce(r.ads, 0) - coalesce(r.ai_cost, 0) - r.other_costs,
         'cost_completeness', case
           when p_env = 'test' then 'not_applicable'
-          when r.ads is null or (r.fee_unknown > 0) then 'partial' else 'complete' end
+          when r.ads is null or r.ad_days < (p_to - p_from + 1) or (r.fee_unknown > 0) then 'partial' else 'complete' end
       ) order by r.sort_order) from (select brow.*, b.sort_order from brow join hq_businesses b on b.id = brow.id) r), '[]'::jsonb),
-    'shared_costs', jsonb_build_object(
-      'advertising_paise', (select amount from costs where business_id = '*' and category = 'advertising'),
-      'other_paise', (select coalesce(sum(amount), 0) from costs where business_id = '*' and category <> 'advertising')),
+    'shared_costs', (select jsonb_build_object(
+        'paise', case when p_env = 'test' then null else sum(amount) end,
+        'status', case when p_env = 'test' then 'not_applicable' when count(*) = 0 then 'not_entered' else 'ok' end,
+        'advertising_paise', sum(amount) filter (where category = 'advertising'),
+        'other_paise', sum(amount) filter (where category <> 'advertising'))
+      from costs where business_id = '*'),
     'totals', (select jsonb_build_object(
         'gross_paise', coalesce(sum(gross), 0), 'refunds_paise', coalesce(sum(refunds), 0),
         'net_paise', coalesce(sum(gross - refunds), 0), 'addon_paise', coalesce(sum(addon), 0),
@@ -423,7 +432,7 @@ returns jsonb language plpgsql stable security definer set search_path = public 
 begin
   perform public.hq_assert_access();
   if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 400 then raise exception 'invalid period' using errcode = '22023'; end if;
-  return (select coalesce(jsonb_agg(jsonb_build_object('date', d.d, 'business', b.id,
+  return (select coalesce(jsonb_agg(jsonb_build_object('date', d.d::date, 'business_id', b.id,
             'gross_paise', coalesce(x.gross, 0), 'refunds_paise', coalesce(x.refunds, 0), 'net_paise', coalesce(x.gross, 0) - coalesce(x.refunds, 0))
             order by d.d, b.sort_order), '[]'::jsonb)
     from generate_series(p_from, p_to, interval '1 day') d(d)

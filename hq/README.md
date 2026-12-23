@@ -3,9 +3,14 @@
 Owner-only dashboard for CreatorFlow AI **and the ProdXStore store**, deployed
 separately from the app at `hq.prodxstore.com`.
 
-- **Sections:** `/` CreatorFlow AI metrics · `/store` ProdXStore store (sales, orders,
-  products shown on prodxstore.com, reviews, contact messages, newsletter, offer banner).
-- **All revenue** strip at the top adds CreatorFlow revenue and store sales.
+- **Sections:** `/` CreatorFlow AI metrics · `/store` ProdXStore store (sales, orders with add-ons,
+  delivery tracking, customers, products shown on prodxstore.com, reviews, contact messages,
+  newsletter, offer banner; Live/Test switch) · `/portfolio` every ProdX business (server-side
+  totals, ledger, costs & ad spend, business registry) · `/reports` daily Telegram report and alerts.
+- **All revenue** strip at the top comes from `hq_portfolio` (server-side, de-duplicated, live only).
+- Telegram actions call the CreatorFlow server (`VITE_CF_API_URL`, default
+  `https://creatorflowai.prodxstore.com`) at `/api/hq/reports`; the bot token stays there.
+  See `docs/hq-portfolio/README.md`.
 - Store data lives in the `pxs_*` tables (admin-only via RLS); checkout runs at
   `pay.prodxstore.com` through the `pxs-checkout` and `pxs-razorpay-webhook` edge functions
   (`supabase/functions/`).
