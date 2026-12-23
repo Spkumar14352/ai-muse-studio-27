@@ -3,6 +3,7 @@
 // All reads/writes use the admin's own session; RLS on the pxs_* tables lets only admins through.
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { supabase } from "./supabase";
+import { confirmDialog } from "./confirm";
 import { ago, count, rupees } from "./format";
 
 export const CHECKOUT_BASE = "https://pay.prodxstore.com";
@@ -685,7 +686,7 @@ function Subscribers({ d, reload, say }: Ctx) {
   const [q, setQ] = useState("");
   const rows = d.subs.filter((s) => has(q, s.email));
   const remove = async (s: Sub) => {
-    if (!confirm(`Remove ${s.email} from the newsletter list?`)) return;
+    if (!(await confirmDialog({ title: "Remove from the newsletter?", body: s.email, confirmLabel: "Remove", tone: "danger" }))) return;
     const { error } = await supabase.from("pxs_subscribers").delete().eq("id", s.id);
     if (error) return say(error.message);
     await reload(); say("Removed");

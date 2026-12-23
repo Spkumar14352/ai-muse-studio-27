@@ -7,6 +7,7 @@ import { LeadsCard } from "./Leads";
 import { Store } from "./Store";
 import { Portfolio, fetchPortfolio, istToday } from "./Portfolio";
 import { Reports } from "./Reports";
+import { ConfirmHost } from "./confirm";
 import { ago } from "./format";
 
 const RANGES = [7, 30, 90] as const;
@@ -137,6 +138,7 @@ function Authed({ session }: { session: Session }) {
       {section === "store" && <Store days={days} />}
       {section === "portfolio" && <Portfolio />}
       {section === "reports" && <Reports />}
+      <ConfirmHost />
       <footer className="muted small">Live from the ProdXStore database · refreshes every 5 minutes · times in IST</footer>
     </div>
   );

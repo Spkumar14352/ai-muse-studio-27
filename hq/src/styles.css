@@ -195,3 +195,7 @@ tr.dim { opacity: .55; }
   .seg { flex-wrap: wrap; max-width: 100%; }
   .seg.sections { width: 100%; }
 }
+button.danger { background: var(--bad); border: 0; color: #fff; font-weight: 600; padding: 10px 16px; }
+.confirm-box { width: min(440px, 100%); display: grid; gap: 10px; }
+.confirm-box h2 { margin: 0; font-size: 17px; }
+.confirm-box .actions { margin-top: 6px; }

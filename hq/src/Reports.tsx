@@ -3,6 +3,7 @@
 // through the CreatorFlow server (/api/hq/reports), which holds the bot token.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "./supabase";
+import { confirmDialog } from "./confirm";
 import { ago } from "./format";
 import { istToday } from "./Portfolio";
 
@@ -86,13 +87,16 @@ export function Reports() {
     try { await fn(); } catch (e) { setToast((e as Error).message); }
     setBusy(null);
   };
-  const save = (patch: Partial<Settings>, confirmText?: string) => run("save", async () => {
-    if (confirmText && !confirm(confirmText)) return;
+  const save = (patch: Partial<Settings>, ask?: { title: string; body: string }) => run("save", async () => {
+    if (ask && !(await confirmDialog({ ...ask, confirmLabel: "Turn on" }))) return;
     const { error } = await supabase.from("hq_report_settings").update(patch).eq("id", 1);
     if (error) throw new Error(error.message);
     setToast("Saved"); await load();
   });
-  const live = "This sends real Telegram messages with business figures to the allowlisted owner recipients. Turn it on?";
+  const live = (what: string) => ({
+    title: `Turn on ${what}?`,
+    body: "This sends real Telegram messages with business figures to the allowlisted owner recipients, in a private chat.",
+  });
 
   if (error) return <main className="grid"><div className="alert">{error}</div></main>;
   if (!s) return <div className="center muted">Loading reports…</div>;
@@ -106,7 +110,7 @@ export function Reports() {
       <Card title="Daily business report" sub="Yesterday's numbers for every business, in a private Telegram message from the CreatorFlow bot">
         <div className="settings">
           <label className="switch"><input type="checkbox" checked={s.daily_enabled}
-            onChange={(e) => void save({ daily_enabled: e.target.checked }, e.target.checked ? live : undefined)} disabled={!!busy} />
+            onChange={(e) => void save({ daily_enabled: e.target.checked }, e.target.checked ? live("the daily report") : undefined)} disabled={!!busy} />
             <span><b>Send the daily report</b><br /><span className="muted small">{s.daily_enabled ? "On" : "Off"} · previous calendar day, IST · live payments only</span></span></label>
           <label>Send at (IST)
             <input type="time" value={s.send_time.slice(0, 5)} step={300} onChange={(e) => void save({ send_time: e.target.value })} disabled={!!busy} />
@@ -123,7 +127,7 @@ export function Reports() {
           })} disabled={!!busy}>{busy === "test" ? "…" : "Send me a test message"}</button>
           <button className="primary" disabled={!!busy || !linkedRecipients.length} title={linkedRecipients.length ? "" : "Add a linked recipient first"}
             onClick={() => void run("send", async () => {
-              if (!confirm(`Send the ${date} report now to ${linkedRecipients.length} recipient(s)? A day's report is only ever sent once per person.`)) return;
+              if (!(await confirmDialog({ title: `Send the ${date} report now?`, body: `Goes to ${linkedRecipients.length} recipient(s) on Telegram. A day's report is only ever sent once per person.`, confirmLabel: "Send now" }))) return;
               const r = await api<{ result: Record<string, unknown> }>("send-daily", { date });
               setToast(r.result.skipped ? String(r.result.skipped) : `Sent ${r.result.sent ?? 0} · already sent ${r.result.duplicates ?? 0} · failed ${r.result.failed ?? 0}`);
               await load();
@@ -138,11 +142,11 @@ export function Reports() {
             ["alert_fulfillment_failed", "Failed fulfillment", "A paid item or delivery email failed."],
             ["alert_payment_issue", "Payment issues", "Failed payments, refunds needing review, webhook errors."]] as const).map(([k, l, d]) => (
             <label className="switch" key={k}><input type="checkbox" checked={s[k]} disabled={!!busy}
-              onChange={(e) => void save({ [k]: e.target.checked } as Partial<Settings>, e.target.checked ? live : undefined)} />
+              onChange={(e) => void save({ [k]: e.target.checked } as Partial<Settings>, e.target.checked ? live(`${l.toLowerCase()} alerts`) : undefined)} />
               <span><b>{l}</b><br /><span className="muted small">{d}</span></span></label>
           ))}
         </div>
-        <p className="muted small">Alerts are checked by the 5-minute job, which is not scheduled until the owner approves it. {s.alerts_since ? `Watching events since ${new Date(s.alerts_since).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.` : ""}</p>
+        <p className="muted small">Alerts are checked every 5 minutes; nothing is sent until a linked recipient is added below. {s.alerts_since ? `Watching events since ${new Date(s.alerts_since).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.` : ""}</p>
       </Card>
 
       <Card title="Recipients" sub="Only these owners get financial messages — and only while they are admins with Telegram linked in a private chat">
@@ -161,7 +165,7 @@ export function Reports() {
                   })} /></td>
                 ))}
                 <td><button className="ghost" aria-label={`Remove ${r.email}`} onClick={() => void run("r", async () => {
-                  if (!confirm(`Stop all reports and alerts to ${r.email}?`)) return;
+                  if (!(await confirmDialog({ title: "Remove this recipient?", body: `${r.email} will stop getting reports and alerts.`, confirmLabel: "Remove", tone: "danger" }))) return;
                   const { error } = await supabase.from("hq_report_recipients").delete().eq("user_id", r.user_id);
                   if (error) throw new Error(error.message);
                   await load();
