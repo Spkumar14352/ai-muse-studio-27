@@ -164,7 +164,11 @@ export async function runOpsReport(trigger = "schedule"): Promise<string> {
   ].join("\n");
   await report(db, "ops", `Daily numbers — ${new Date().toISOString().slice(0, 10)}`, body, 3);
   await logRun({ agent: "ops", trigger, summary: body.replace(/\n/g, " · "), output: { users, paid: paid.length, revenueInr, credits } }, db);
-  await alertAdmins(`📊 CreatorFlow — last 24 h\n\n${body}`, db);
+  // Once the consolidated HQ report is on, revenue goes only to its allowlisted owner recipients;
+  // the ops DM to every linked admin keeps the non-financial lines.
+  const { data: hq } = await db.from("hq_report_settings").select("daily_enabled").eq("id", 1).maybeSingle();
+  const dm = hq?.daily_enabled ? body.split("\n").filter((l) => !l.startsWith("Payments:")).join("\n") : body;
+  await alertAdmins(`📊 CreatorFlow — last 24 h\n\n${dm}`, db);
   return body;
 }
 
@@ -222,6 +226,9 @@ export async function runDailyAgents(): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   out.qa = await runQaHealthCheck().catch((e) => ({ error: String(e) }));
   out.ops = await runOpsReport().catch((e) => ({ error: String(e) }));
+  // Consolidated ProdX portfolio report (previous IST day). Off until switched on in HQ > Reports.
+  out.hqReport = await (await import("@/lib/hq/reports.server")).runPortfolioReport({ trigger: "schedule" })
+    .catch(async (e) => ({ error: (await import("@/lib/hq/reports.server")).sanitizeError(e) }));
   // Mondays (IST) — the cron runs at 08:10 IST.
   const ist = new Date(Date.now() + 5.5 * 3600e3);
   if (ist.getUTCDay() === 1) out.pm = await runProductManager().catch((e) => ({ error: String(e) }));
