@@ -13,12 +13,19 @@ export type Tx = {
   id: string; invoice_no: string | null; order_id: string | null; product_name: string | null; kind: string;
   customer_name: string | null; email: string | null; phone: string | null; amount_paise: number; gateway: string;
   razorpay_order_id: string | null; razorpay_payment_id: string | null; method: string | null; status: string;
-  fee_paise: number | null; paid_at: string | null; created_at: string;
+  fee_paise: number | null; paid_at: string | null; created_at: string; payment_env?: string | null;
 };
 type Order = {
   id: string; order_no: string; product_name: string; customer_name: string | null; email: string | null; phone: string | null;
   payment_plan: string; total_paise: number; paid_paise: number; status: string; created_at: string;
+  payment_env?: string | null; email_status?: string | null; email_error?: string | null;
 };
+type Item = {
+  id: string; order_id: string; product_id: string | null; kind: "main" | "bump"; product_name: string; price_paise: number;
+  status: "active" | "refunded"; fulfillment_status?: "pending" | "delivered" | "failed" | null; fulfillment_error?: string | null;
+};
+type Refund = { id: string; order_id: string | null; item_id: string | null; amount_paise: number; outcome: "full" | "item" | "review"; created_at: string; payment_env?: string | null };
+type Download = { order_id: string; product_id: string | null; download_count: number | null; max_downloads: number | null; expires_at: string | null; last_downloaded_at: string | null };
 type Product = {
   id: string; slug: string; name: string; tagline: string | null; description: string | null; price_paise: number;
   mrp_paise: number | null; deposit_paise: number | null; currency: string; gst_note: string | null; offer_badge: string | null;
@@ -34,11 +41,14 @@ type Message = { id: string; name: string; email: string; topic: string; message
 type Sub = { id: string; email: string; created_at: string };
 type Offer = { enabled: boolean; label: string; text: string; link_url: string; link_label: string; countdown_minutes: number };
 
-type Data = { tx: Tx[]; orders: Order[]; products: Product[]; reviews: Review[]; messages: Message[]; subs: Sub[]; offer: Offer };
+type Data = {
+  tx: Tx[]; orders: Order[]; items: Item[]; refunds: Refund[]; downloads: Download[];
+  products: Product[]; reviews: Review[]; messages: Message[]; subs: Sub[]; offer: Offer;
+};
 const EMPTY_OFFER: Offer = { enabled: false, label: "", text: "", link_url: "", link_label: "", countdown_minutes: 60 };
 
 const TABS = [
-  ["sales", "Sales"], ["orders", "Orders"], ["products", "Products"], ["reviews", "Reviews"],
+  ["sales", "Sales"], ["orders", "Orders"], ["delivery", "Delivery"], ["customers", "Customers"], ["products", "Products"], ["reviews", "Reviews"],
   ["messages", "Messages"], ["subscribers", "Subscribers"], ["offer", "Offer banner"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -66,10 +76,29 @@ async function copy(text: string, done: (m: string) => void) {
   try { await navigator.clipboard.writeText(text); done("Copied"); } catch { done(text); }
 }
 
+/** Read a whole table in pages of 1,000 (PostgREST's cap), newest first — no silent 2,000-row cut-off. */
+async function allRows<T>(table: string, order = "created_at", max = 50_000): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < max; from += 1000) {
+    const { data, error } = await supabase.from(table).select("*").order(order, { ascending: false }).order("id").range(from, from + 999);
+    if (error) {
+      // Tables added by later store releases may be missing on an older database: show the rest.
+      if (error.code === "42P01" || /does not exist/i.test(error.message)) return out;
+      throw new Error(error.message);
+    }
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
 async function loadData(): Promise<Data> {
-  const [tx, orders, products, reviews, messages, subs, offer] = await Promise.all([
-    supabase.from("pxs_transactions").select("*").order("created_at", { ascending: false }).limit(2000),
-    supabase.from("pxs_orders").select("*").order("created_at", { ascending: false }).limit(2000),
+  const [txRows, orderRows, items, refunds, downloads] = await Promise.all([
+    allRows<Tx>("pxs_transactions"), allRows<Order>("pxs_orders"), allRows<Item>("pxs_order_items"),
+    allRows<Refund>("pxs_refunds"), allRows<Download>("pxs_downloads"),
+  ]);
+  const tx = { data: txRows, error: null }, orders = { data: orderRows, error: null };
+  const [products, reviews, messages, subs, offer] = await Promise.all([
     supabase.from("pxs_products").select("*").order("display_order").order("created_at"),
     supabase.rpc("pxs_admin_reviews"),
     supabase.from("pxs_messages").select("*").order("created_at", { ascending: false }).limit(500),
@@ -79,31 +108,17 @@ async function loadData(): Promise<Data> {
   const err = tx.error || orders.error || products.error || reviews.error || messages.error || subs.error;
   if (err) throw new Error(err.message);
   return {
-    tx: (tx.data ?? []) as Tx[], orders: (orders.data ?? []) as Order[], products: (products.data ?? []) as Product[],
+    tx: tx.data, orders: orders.data, items, refunds, downloads, products: (products.data ?? []) as Product[],
     reviews: (reviews.data ?? []) as Review[], messages: (messages.data ?? []) as Message[], subs: (subs.data ?? []) as Sub[],
     offer: { ...EMPTY_OFFER, ...((offer.data?.value as Partial<Offer>) ?? {}) },
   };
 }
 
-/** Successful store sales in rupees: today and within the last `days` days. Used by the combined revenue strip. */
-export async function storeRevenue(days: number): Promise<{ today: number; range: number; month: number }> {
-  const since = new Date(Date.now() - Math.max(days, 31) * 86_400_000).toISOString();
-  const { data } = await supabase.from("pxs_transactions").select("amount_paise, paid_at").eq("status", "success").gte("paid_at", since);
-  const now = new Date();
-  const ist = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const today = ist(now), month = today.slice(0, 7), cutoff = Date.now() - days * 86_400_000;
-  let t = 0, r = 0, m = 0;
-  for (const row of (data ?? []) as Array<{ amount_paise: number; paid_at: string }>) {
-    const d = new Date(row.paid_at), v = row.amount_paise / 100;
-    if (ist(d) === today) t += v;
-    if (d.getTime() >= cutoff) r += v;
-    if (ist(d).startsWith(month)) m += v;
-  }
-  return { today: t, range: r, month: m };
-}
-
 // ---------- shell ----------
+const isTest = (x: { payment_env?: string | null }) => x.payment_env === "test";
+
 export function Store({ days }: { days: number }) {
+  const [env, setEnv] = useState<"live" | "test">("live");
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get("tab") as Tab) || "sales");
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,11 +141,18 @@ export function Store({ days }: { days: number }) {
   const pendingReviews = d.reviews.filter((r) => r.status === "pending").length;
   const openMsgs = d.messages.filter((m) => !m.resolved).length;
   const badge = (t: Tab) => (t === "reviews" && pendingReviews ? pendingReviews : t === "messages" && openMsgs ? openMsgs : 0);
-  const ctx = { d, reload, say: setToast };
+  // Live and test payments are never mixed: every tab below sees one or the other.
+  const view: Data = {
+    ...d,
+    tx: d.tx.filter((t) => isTest(t) === (env === "test")),
+    orders: d.orders.filter((o) => isTest(o) === (env === "test")),
+    refunds: d.refunds.filter((r) => isTest(r) === (env === "test")),
+  };
+  const ctx = { d: view, reload, say: setToast };
 
   return (
     <main className="grid">
-      <StoreTiles d={d} days={days} />
+      {env === "live" ? <StoreTiles d={view} days={days} /> : <div className="alert">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
       <nav className="subtabs" aria-label="Store sections">
         {TABS.map(([k, label]) => (
           <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => pick(k)}>
@@ -138,10 +160,18 @@ export function Store({ days }: { days: number }) {
           </button>
         ))}
         <span className="grow" />
+        <div className="seg" role="group" aria-label="Payments">
+          <button className={env === "live" ? "on" : ""} aria-pressed={env === "live"} onClick={() => setEnv("live")}>Live</button>
+          <button className={env === "test" ? "on" : ""} aria-pressed={env === "test"} onClick={() => setEnv("test")}>
+            Test{d.tx.some(isTest) ? ` (${d.tx.filter(isTest).length})` : ""}
+          </button>
+        </div>
         <a className="muted small" href={STORE_BASE} target="_blank" rel="noreferrer">prodxstore.com ↗</a>
       </nav>
       {tab === "sales" && <Sales {...ctx} />}
       {tab === "orders" && <Orders {...ctx} />}
+      {tab === "delivery" && <Delivery {...ctx} />}
+      {tab === "customers" && <Customers {...ctx} />}
       {tab === "products" && <Products {...ctx} />}
       {tab === "reviews" && <Reviews {...ctx} />}
       {tab === "messages" && <Messages {...ctx} />}
@@ -160,11 +190,14 @@ function StoreTiles({ d, days }: { d: Data; days: number }) {
   const cutoff = Date.now() - days * 86_400_000;
   const sum = (a: Tx[]) => a.reduce((s, t) => s + t.amount_paise, 0) / 100;
   const pending = d.orders.filter((o) => o.status === "partially_paid").reduce((s, o) => s + o.total_paise - o.paid_paise, 0) / 100;
+  const liveOrders = new Set(d.orders.filter((o) => o.status === "paid" && new Date(o.created_at).getTime() >= cutoff).map((o) => o.id));
+  const bumps = d.items.filter((i) => i.kind === "bump" && i.status === "active" && liveOrders.has(i.order_id));
   const tiles = [
     { label: "Store sales today", v: rupees(sum(ok.filter((t) => t.paid_at && ist(t.paid_at) === today))) },
     { label: `Last ${days} days`, v: rupees(sum(ok.filter((t) => t.paid_at && new Date(t.paid_at).getTime() >= cutoff))) },
     { label: "All-time", v: rupees(sum(ok)) },
     { label: "Successful payments", v: count(ok.length) },
+    { label: `Add-ons · ${days} days`, v: `${rupees(bumps.reduce((s, i) => s + i.price_paise, 0) / 100)} · ${liveOrders.size ? Math.round((bumps.length / liveOrders.size) * 100) : 0}%` },
     { label: "Balances to collect", v: rupees(pending) },
   ];
   return (
@@ -201,6 +234,50 @@ function Modal({ onClose, children }: { onClose: () => void; children: ReactNode
   );
 }
 
+/** Long lists render 100 rows at a time. */
+function usePage<T>(rows: T[], size = 100): { shown: T[]; more: ReactNode } {
+  const [n, setN] = useState(size);
+  useEffect(() => setN(size), [rows.length, size]);
+  return {
+    shown: rows.slice(0, n),
+    more: rows.length > n ? (
+      <div className="actions"><span className="muted small">Showing {n} of {count(rows.length)}</span>
+        <button onClick={() => setN((x) => x + size)}>Show {Math.min(size, rows.length - n)} more</button></div>
+    ) : null,
+  };
+}
+
+const mailPill = (s: string | null | undefined) => {
+  const v = (s ?? "").toLowerCase();
+  if (!v) return <span className="muted small">—</span>;
+  const tone = v === "sent" || v === "delivered" ? "" : v === "failed" ? "bad" : "warn";
+  return <span className={`badge ${tone}`}>{v === "not_configured" ? "email off" : v}</span>;
+};
+const fulfilPill = (i: Item) =>
+  i.status === "refunded" ? <span className="badge warn">refunded</span>
+  : i.fulfillment_status === "delivered" ? <span className="badge">delivered</span>
+  : i.fulfillment_status === "failed" ? <span className="badge bad" title={i.fulfillment_error ?? ""}>delivery failed</span>
+  : <span className="badge warn">pending</span>;
+
+function ItemLines({ o, items, refunds }: { o: Order; items: Item[]; refunds: Refund[] }) {
+  const mine = items.filter((i) => i.order_id === o.id).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "main" ? -1 : 1));
+  const rs = refunds.filter((r) => r.order_id === o.id);
+  return (
+    <>
+      {mine.length > 1 ? mine.map((i) => (
+        <div key={i.id} className="small">
+          {i.kind === "bump" && <span className="badge">add-on</span>} {i.product_name} · {paise(i.price_paise)} {fulfilPill(i)}
+        </div>
+      )) : <>{o.product_name}{mine[0] && <> {fulfilPill(mine[0])}</>}</>}
+      {rs.map((r) => {
+        const it = mine.find((i) => i.id === r.item_id);
+        const label = r.outcome === "full" ? "Full refund" : r.outcome === "item" ? `Refunded: ${it?.product_name ?? "add-on"}` : "Refund to review";
+        return <div key={r.id} className={`small ${r.outcome === "review" ? "tone-bad" : "muted"}`}>{label} · {paise(r.amount_paise)} · {when(r.created_at)}</div>;
+      })}
+    </>
+  );
+}
+
 const pill = (status: string) => {
   const tone = ["success", "paid"].includes(status) ? "" : ["failed", "cancelled"].includes(status) ? "bad" : "warn";
   const label = status === "created" ? "pending" : status.replace("_", " ");
@@ -214,6 +291,7 @@ function Sales({ d }: Ctx) {
   const [open, setOpen] = useState<Tx | null>(null);
   const rows = d.tx.filter((t) => (status === "all" || t.status === status) &&
     has(q, t.invoice_no, t.customer_name, t.email, t.phone, t.product_name, t.razorpay_payment_id));
+  const page = usePage(rows);
   const exportCsv = () => download(`prodxstore-sales-${new Date().toISOString().slice(0, 10)}.csv`, [
     ["invoice", "customer", "email", "phone", "product", "type", "method", "amount_inr", "fee_inr", "status", "razorpay_payment_id", "paid_at"],
     ...rows.map((t) => [t.invoice_no, t.customer_name, t.email, t.phone, t.product_name, t.kind, t.method, t.amount_paise / 100,
@@ -228,10 +306,10 @@ function Sales({ d }: Ctx) {
         </select>
         <button onClick={exportCsv}>Export CSV</button>
       </div>}>
-      {rows.length ? (
+      {rows.length ? (<>
         <div className="table-scroll"><table>
           <thead><tr><th>Invoice</th><th>Customer</th><th>Product</th><th>Gateway</th><th>Date</th><th className="num">Amount</th><th>Status</th></tr></thead>
-          <tbody>{rows.map((t) => (
+          <tbody>{page.shown.map((t) => (
             <tr key={t.id}>
               <td><button className="link" onClick={() => setOpen(t)}>{t.invoice_no ?? "view"}</button></td>
               <td>{t.customer_name ?? "—"}<div className="muted small">{t.email ?? t.phone ?? ""}</div></td>
@@ -241,7 +319,7 @@ function Sales({ d }: Ctx) {
               <td className="num">{paise(t.amount_paise)}</td>
               <td>{pill(t.status)}</td>
             </tr>))}
-          </tbody></table></div>
+          </tbody></table></div>{page.more}</>
       ) : <p className="muted">No sales yet.</p>}
       {open && <Modal onClose={() => setOpen(null)}>
         <h2>{open.invoice_no ?? "Payment"}</h2>
@@ -266,33 +344,132 @@ function Sales({ d }: Ctx) {
 function Orders({ d, say }: Ctx) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("all");
-  const rows = d.orders.filter((o) => (status === "all" || o.status === status) && has(q, o.order_no, o.customer_name, o.email, o.phone, o.product_name));
+  const withAddon = useMemo(() => new Set(d.items.filter((i) => i.kind === "bump").map((i) => i.order_id)), [d.items]);
+  const rows = d.orders.filter((o) => (status === "all" || o.status === status || (status === "with_addon" && withAddon.has(o.id)))
+    && has(q, o.order_no, o.customer_name, o.email, o.phone, o.product_name));
+  const page = usePage(rows);
   return (
     <Card title="Orders" sub="Created when someone starts checkout. Deposit orders show the balance still to collect." right={
       <div className="controls">
         <Search q={q} setQ={setQ} />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-          {["all", "paid", "partially_paid", "pending", "cancelled"].map((s) => <option key={s} value={s}>{s === "all" ? "All statuses" : s.replace("_", " ")}</option>)}
+          {["all", "paid", "partially_paid", "pending", "cancelled", "with_addon"].map((s) => <option key={s} value={s}>{s === "all" ? "All statuses" : s === "with_addon" ? "With add-on" : s.replace("_", " ")}</option>)}
         </select>
       </div>}>
-      {rows.length ? (
+      {rows.length ? (<>
         <div className="table-scroll"><table>
-          <thead><tr><th>Order</th><th>Customer</th><th>Product</th><th>Plan</th><th>Date</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Balance</th><th>Status</th><th /></tr></thead>
-          <tbody>{rows.map((o) => {
+          <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Plan</th><th>Date</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Balance</th><th>Status</th><th>Email</th><th /></tr></thead>
+          <tbody>{page.shown.map((o) => {
             const bal = o.total_paise - o.paid_paise;
             return (
               <tr key={o.id}>
                 <td><b>{o.order_no}</b></td>
                 <td>{o.customer_name ?? "—"}<div className="muted small">{o.email} {o.phone}</div></td>
-                <td>{o.product_name}</td><td>{o.payment_plan === "deposit" ? "Deposit" : "Full"}</td>
+                <td><ItemLines o={o} items={d.items} refunds={d.refunds} /></td><td>{o.payment_plan === "deposit" ? "Deposit" : "Full"}</td>
                 <td>{when(o.created_at)}</td>
                 <td className="num">{paise(o.total_paise)}</td><td className="num">{paise(o.paid_paise)}</td>
                 <td className="num">{bal > 0 ? paise(bal) : "—"}</td>
                 <td>{pill(o.status)}</td>
+                <td>{mailPill(o.email_status)}</td>
                 <td>{o.status === "partially_paid" && <button onClick={() => void copy(`${CHECKOUT_BASE}/order/${o.id}`, say)}>Copy balance link</button>}</td>
               </tr>);
-          })}</tbody></table></div>
+          })}</tbody></table></div>{page.more}</>
       ) : <p className="muted">No orders yet.</p>}
+    </Card>
+  );
+}
+
+// ---------- Delivery tracking ----------
+function Delivery({ d }: Ctx) {
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState<"all" | "problems">("problems");
+  const paid = d.orders.filter((o) => o.status === "paid" || o.status === "partially_paid");
+  const dl = useMemo(() => {
+    const m = new Map<string, Download[]>();
+    for (const x of d.downloads) m.set(x.order_id, [...(m.get(x.order_id) ?? []), x]);
+    return m;
+  }, [d.downloads]);
+  const itemsOf = (o: Order) => d.items.filter((i) => i.order_id === o.id);
+  const problem = (o: Order) => (o.email_status ?? "").toLowerCase() === "failed" || (o.email_status ?? "").toLowerCase() === "partial"
+    || itemsOf(o).some((i) => i.status === "active" && i.fulfillment_status !== "delivered");
+  const rows = paid.filter((o) => (only === "all" || problem(o)) && has(q, o.order_no, o.customer_name, o.email, o.product_name));
+  const page = usePage(rows);
+  const failedEmails = paid.filter((o) => (o.email_status ?? "").toLowerCase() === "failed").length;
+  const undelivered = paid.reduce((n, o) => n + itemsOf(o).filter((i) => i.status === "active" && i.fulfillment_status !== "delivered").length, 0);
+  const neverOpened = paid.filter((o) => !(dl.get(o.id) ?? []).some((x) => (x.download_count ?? 0) > 0)).length;
+  return (
+    <>
+      <section className="tiles">
+        {[["Paid orders", count(paid.length)], ["Delivery emails failed", count(failedEmails)], ["Items not delivered", count(undelivered)], ["Not downloaded yet", count(neverOpened)]]
+          .map(([l, v]) => <div className="tile" key={l}><span className="muted small">{l}</span><span className="hero">{v}</span></div>)}
+      </section>
+      <Card title="Did every buyer get their product?" sub="Delivery email status, per-item fulfillment (main product and add-on) and download-link use" right={
+        <div className="controls">
+          <Search q={q} setQ={setQ} />
+          <div className="seg" role="group" aria-label="Filter">
+            <button className={only === "problems" ? "on" : ""} aria-pressed={only === "problems"} onClick={() => setOnly("problems")}>Needs attention</button>
+            <button className={only === "all" ? "on" : ""} aria-pressed={only === "all"} onClick={() => setOnly("all")}>All paid</button>
+          </div>
+        </div>}>
+        {rows.length ? (<>
+          <div className="table-scroll"><table>
+            <thead><tr><th>Order</th><th>Buyer</th><th>Items</th><th>Email</th><th>Downloads</th><th>Link expires</th></tr></thead>
+            <tbody>{page.shown.map((o) => {
+              const ds = dl.get(o.id) ?? [];
+              const used = ds.reduce((n, x) => n + (x.download_count ?? 0), 0), max = ds.reduce((n, x) => n + (x.max_downloads ?? 0), 0);
+              const exp = ds.map((x) => x.expires_at).filter(Boolean).sort().pop() ?? null;
+              const last = ds.map((x) => x.last_downloaded_at).filter(Boolean).sort().pop() ?? null;
+              return (
+                <tr key={o.id}>
+                  <td><b>{o.order_no}</b><div className="muted small">{when(o.created_at)}</div></td>
+                  <td>{o.customer_name ?? "—"}<div className="muted small">{o.email}</div></td>
+                  <td><ItemLines o={o} items={d.items} refunds={d.refunds} /></td>
+                  <td>{mailPill(o.email_status)}{o.email_error && <div className="small tone-bad">{o.email_error}</div>}</td>
+                  <td>{ds.length ? <>{used} / {max || "∞"}<div className="muted small">{last ? `last ${ago(last)}` : "never opened"}</div></> : <span className="muted small">no link</span>}</td>
+                  <td>{exp ? <span className={new Date(exp) < new Date() ? "tone-bad" : ""}>{when(exp)}</span> : "—"}</td>
+                </tr>);
+            })}</tbody></table></div>{page.more}</>
+        ) : <p className="muted">{only === "problems" ? "Nothing needs attention — every paid order was delivered." : "No paid orders yet."}</p>}
+      </Card>
+    </>
+  );
+}
+
+// ---------- Customers ----------
+function Customers({ d }: Ctx) {
+  const [q, setQ] = useState("");
+  const all = useMemo(() => {
+    const by = new Map<string, { name: string | null; email: string | null; phone: string | null; n: number; v: number; last: string; products: Set<string> }>();
+    for (const t of d.tx) {
+      if (t.status !== "success") continue;
+      const k = (t.email ?? t.phone ?? t.customer_name ?? "").toLowerCase();
+      if (!k) continue;
+      const c = by.get(k) ?? { name: t.customer_name, email: t.email, phone: t.phone, n: 0, v: 0, last: t.paid_at ?? t.created_at, products: new Set<string>() };
+      c.n += 1; c.v += t.amount_paise; if (t.product_name) c.products.add(t.product_name);
+      const w = t.paid_at ?? t.created_at; if (w > c.last) c.last = w;
+      by.set(k, c);
+    }
+    return [...by.values()].sort((a, b) => b.v - a.v);
+  }, [d.tx]);
+  const rows = all.filter((c) => has(q, c.name, c.email, c.phone));
+  const page = usePage(rows);
+  const exportCsv = () => download(`prodxstore-customers-${new Date().toISOString().slice(0, 10)}.csv`, [
+    ["name", "email", "phone", "orders", "spent_inr", "last_purchase", "products"],
+    ...rows.map((c) => [c.name, c.email, c.phone, c.n, c.v / 100, c.last, [...c.products].join("; ")]),
+  ]);
+  return (
+    <Card title="Customers" sub={`${count(all.length)} paying customers · ${count(all.filter((c) => c.n > 1).length)} bought more than once`} right={
+      <div className="controls"><Search q={q} setQ={setQ} placeholder="Name, email or phone" /><button onClick={exportCsv}>Export CSV</button></div>}>
+      {rows.length ? (<>
+        <div className="table-scroll"><table>
+          <thead><tr><th>Customer</th><th>Bought</th><th className="num">Payments</th><th className="num">Spent</th><th>Last</th></tr></thead>
+          <tbody>{page.shown.map((c) => (
+            <tr key={`${c.email}-${c.phone}-${c.name}`}>
+              <td>{c.name ?? "—"}<div className="muted small">{c.email}{c.phone ? ` · ${c.phone}` : ""}</div></td>
+              <td className="muted small">{[...c.products].join(", ")}</td>
+              <td className="num">{c.n}</td><td className="num"><b>{paise(c.v)}</b></td><td>{when(c.last)}</td>
+            </tr>))}</tbody></table></div>{page.more}</>
+      ) : <p className="muted">No paying customers yet.</p>}
     </Card>
   );
 }

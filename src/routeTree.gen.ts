@@ -76,6 +76,7 @@ import { Route as AuthenticatedLinkedinPostsIdRouteImport } from './routes/_auth
 import { Route as AuthenticatedLinkedinPostsNewRouteImport } from './routes/_authenticated/linkedin-posts.new'
 import { Route as AuthenticatedProjectsIdRouteImport } from './routes/_authenticated/projects.$id'
 import { Route as AuthenticatedStudioRawIdRouteImport } from './routes/_authenticated/studio.$rawId'
+import { Route as ApiHqReportsRouteImport } from './routes/api/hq/reports'
 import { Route as AuthenticatedLinkedinPostsIdEditRouteImport } from './routes/_authenticated/linkedin-posts.$id.edit'
 import { Route as ApiPublicHooksAgentsSchedulerRouteImport } from './routes/api/public/hooks/agents-scheduler'
 import { Route as ApiPublicHooksAutoDmRouteImport } from './routes/api/public/hooks/auto-dm'
@@ -442,6 +443,11 @@ const AuthenticatedStudioRawIdRoute =
     path: '/studio/$rawId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiHqReportsRoute = ApiHqReportsRouteImport.update({
+  id: '/api/hq/reports',
+  path: '/api/hq/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedLinkedinPostsIdEditRoute =
   AuthenticatedLinkedinPostsIdEditRouteImport.update({
     id: '/edit',
@@ -554,6 +560,7 @@ export interface FileRoutesByFullPath {
   '/linkedin-posts/new': typeof AuthenticatedLinkedinPostsNewRoute
   '/projects/$id': typeof AuthenticatedProjectsIdRoute
   '/studio/$rawId': typeof AuthenticatedStudioRawIdRoute
+  '/api/hq/reports': typeof ApiHqReportsRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/linkedin-posts/': typeof AuthenticatedLinkedinPostsIndexRoute
   '/linkedin-posts/$id/edit': typeof AuthenticatedLinkedinPostsIdEditRoute
@@ -628,6 +635,7 @@ export interface FileRoutesByTo {
   '/linkedin-posts/new': typeof AuthenticatedLinkedinPostsNewRoute
   '/projects/$id': typeof AuthenticatedProjectsIdRoute
   '/studio/$rawId': typeof AuthenticatedStudioRawIdRoute
+  '/api/hq/reports': typeof ApiHqReportsRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/linkedin-posts': typeof AuthenticatedLinkedinPostsIndexRoute
   '/linkedin-posts/$id/edit': typeof AuthenticatedLinkedinPostsIdEditRoute
@@ -706,6 +714,7 @@ export interface FileRoutesById {
   '/_authenticated/linkedin-posts/new': typeof AuthenticatedLinkedinPostsNewRoute
   '/_authenticated/projects/$id': typeof AuthenticatedProjectsIdRoute
   '/_authenticated/studio/$rawId': typeof AuthenticatedStudioRawIdRoute
+  '/api/hq/reports': typeof ApiHqReportsRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/linkedin-posts/': typeof AuthenticatedLinkedinPostsIndexRoute
   '/_authenticated/linkedin-posts/$id/edit': typeof AuthenticatedLinkedinPostsIdEditRoute
@@ -784,6 +793,7 @@ export interface FileRouteTypes {
     | '/linkedin-posts/new'
     | '/projects/$id'
     | '/studio/$rawId'
+    | '/api/hq/reports'
     | '/admin/'
     | '/linkedin-posts/'
     | '/linkedin-posts/$id/edit'
@@ -858,6 +868,7 @@ export interface FileRouteTypes {
     | '/linkedin-posts/new'
     | '/projects/$id'
     | '/studio/$rawId'
+    | '/api/hq/reports'
     | '/admin'
     | '/linkedin-posts'
     | '/linkedin-posts/$id/edit'
@@ -935,6 +946,7 @@ export interface FileRouteTypes {
     | '/_authenticated/linkedin-posts/new'
     | '/_authenticated/projects/$id'
     | '/_authenticated/studio/$rawId'
+    | '/api/hq/reports'
     | '/_authenticated/admin/'
     | '/_authenticated/linkedin-posts/'
     | '/_authenticated/linkedin-posts/$id/edit'
@@ -966,6 +978,7 @@ export interface RootRouteChildren {
   ApiTtsRoute: typeof ApiTtsRoute
   ApiVideoClipStatusRoute: typeof ApiVideoClipStatusRoute
   ApiVoiceSampleRoute: typeof ApiVoiceSampleRoute
+  ApiHqReportsRoute: typeof ApiHqReportsRoute
   ApiPublicHooksAgentsSchedulerRoute: typeof ApiPublicHooksAgentsSchedulerRoute
   ApiPublicHooksAutoDmRoute: typeof ApiPublicHooksAutoDmRoute
   ApiPublicHooksPublishScheduledRoute: typeof ApiPublicHooksPublishScheduledRoute
@@ -1446,6 +1459,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedStudioRawIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/hq/reports': {
+      id: '/api/hq/reports'
+      path: '/api/hq/reports'
+      fullPath: '/api/hq/reports'
+      preLoaderRoute: typeof ApiHqReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/linkedin-posts/$id/edit': {
       id: '/_authenticated/linkedin-posts/$id/edit'
       path: '/edit'
@@ -1668,6 +1688,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTtsRoute: ApiTtsRoute,
   ApiVideoClipStatusRoute: ApiVideoClipStatusRoute,
   ApiVoiceSampleRoute: ApiVoiceSampleRoute,
+  ApiHqReportsRoute: ApiHqReportsRoute,
   ApiPublicHooksAgentsSchedulerRoute: ApiPublicHooksAgentsSchedulerRoute,
   ApiPublicHooksAutoDmRoute: ApiPublicHooksAutoDmRoute,
   ApiPublicHooksPublishScheduledRoute: ApiPublicHooksPublishScheduledRoute,

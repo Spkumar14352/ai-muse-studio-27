@@ -4,8 +4,9 @@ import { supabase } from "./supabase";
 import type { Metrics } from "./types";
 import { Dashboard } from "./Dashboard";
 import { LeadsCard } from "./Leads";
-import { Store, storeRevenue } from "./Store";
-import { rupees } from "./format";
+import { Store } from "./Store";
+import { Portfolio, fetchPortfolio, istToday } from "./Portfolio";
+import { Reports } from "./Reports";
 import { ago } from "./format";
 
 const RANGES = [7, 30, 90] as const;
@@ -73,14 +74,22 @@ function Authed({ session }: { session: Session }) {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, [load]);
 
-  const [section, setSection] = useState<"creatorflow" | "store">(() => (location.pathname.startsWith("/store") ? "store" : "creatorflow"));
-  const go = (s: "creatorflow" | "store") => { setSection(s); history.pushState(null, "", s === "store" ? "/store" : "/"); };
+  const [section, setSection] = useState<Section>(sectionFromPath);
+  const go = (s: Section) => { setSection(s); history.pushState(null, "", s === "creatorflow" ? "/" : `/${s}`); };
   useEffect(() => {
-    const onPop = () => setSection(location.pathname.startsWith("/store") ? "store" : "creatorflow");
+    const onPop = () => setSection(sectionFromPath());
     window.addEventListener("popstate", onPop); return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const [store, setStore] = useState<{ today: number; range: number; month: number } | null>(null);
-  useEffect(() => { void storeRevenue(days).then(setStore).catch(() => setStore(null)); }, [days, m]);
+  const [strip, setStrip] = useState<Strip | null>(null);
+  const [stripError, setStripError] = useState<string | null>(null);
+  useEffect(() => {
+    // Server-side, de-duplicated, live-only totals across every registered business.
+    const month = `${istToday().slice(0, 8)}01`;
+    void Promise.all([
+      fetchPortfolio(istToday(), istToday()), fetchPortfolio(istToday(-(days - 1)), istToday()), fetchPortfolio(month, istToday()),
+    ]).then(([t, r, mo]) => { setStrip({ today: t, range: r, month: mo }); setStripError(null); })
+      .catch((e: Error) => { setStrip(null); setStripError(e.message); });
+  }, [days, m]);
 
   const meta = session.user.user_metadata as { full_name?: string; name?: string };
   const firstName = (meta.full_name ?? meta.name ?? "").split(" ")[0] || null;
@@ -104,15 +113,17 @@ function Authed({ session }: { session: Session }) {
           <div className="seg sections" role="group" aria-label="Section">
             <button className={section === "creatorflow" ? "on" : ""} aria-pressed={section === "creatorflow"} onClick={() => go("creatorflow")}>CreatorFlow AI</button>
             <button className={section === "store" ? "on" : ""} aria-pressed={section === "store"} onClick={() => go("store")}>Store</button>
+            <button className={section === "portfolio" ? "on" : ""} aria-pressed={section === "portfolio"} onClick={() => go("portfolio")}>Portfolio</button>
+            <button className={section === "reports" ? "on" : ""} aria-pressed={section === "reports"} onClick={() => go("reports")}>Reports</button>
           </div>
         </div>
         <div className="controls">
-          <div className="seg" role="group" aria-label="Date range">
+          {(section === "creatorflow" || section === "store") && <div className="seg" role="group" aria-label="Date range">
             {RANGES.map((r) => (
               <button key={r} aria-pressed={days === r} className={days === r ? "on" : ""}
                 onClick={() => { setDays(r); localStorage.setItem("hq-days", String(r)); }}>{r}d</button>
             ))}
-          </div>
+          </div>}
           <button onClick={() => void load()} disabled={loading} title="Refresh">{loading ? "…" : "↻"}</button>
           <span className="muted small updated">{m ? `Updated ${ago(m.generated_at)}` : ""}</span>
           <button className="ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
@@ -120,32 +131,39 @@ function Authed({ session }: { session: Session }) {
       </nav>
       {error && <div className="alert">Couldn't load the numbers: {error.text}</div>}
       {!m && !error && <div className="center muted">Loading numbers…</div>}
-      {m && <RevenueStrip cfToday={m.kpis.today.revenue} cfRange={m.totals.revenue_range} cfMonth={m.totals.mtd_revenue} store={store} days={days} />}
+      {(section === "creatorflow" || section === "store") && <RevenueStrip strip={strip} error={stripError} days={days} />}
       {section === "creatorflow" && m && <Dashboard m={m} name={firstName} />}
       {section === "creatorflow" && m && <main className="grid"><LeadsCard days={days} /></main>}
       {section === "store" && <Store days={days} />}
+      {section === "portfolio" && <Portfolio />}
+      {section === "reports" && <Reports />}
       <footer className="muted small">Live from the ProdXStore database · refreshes every 5 minutes · times in IST</footer>
     </div>
   );
 }
 
-/** One revenue view across the businesses: CreatorFlow AI subscriptions/credits + ProdXStore store sales. */
-function RevenueStrip({ cfToday, cfRange, cfMonth, store, days }: {
-  cfToday: number; cfRange: number; cfMonth: number; store: { today: number; range: number; month: number } | null; days: number;
-}) {
-  const s = store ?? { today: 0, range: 0, month: 0 };
+type Section = "creatorflow" | "store" | "portfolio" | "reports";
+function sectionFromPath(): Section {
+  const p = location.pathname;
+  return p.startsWith("/store") ? "store" : p.startsWith("/portfolio") ? "portfolio" : p.startsWith("/reports") ? "reports" : "creatorflow";
+}
+type Strip = Record<"today" | "range" | "month", Awaited<ReturnType<typeof fetchPortfolio>>>;
+const inr = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
+
+/** One revenue view across every registered business (server-side, payments in two systems counted once, live only). */
+function RevenueStrip({ strip, error, days }: { strip: Strip | null; error: string | null; days: number }) {
+  if (error) return <div className="alert">Couldn't load portfolio totals: {error}</div>;
   const rows = [
-    { label: "Today", total: cfToday + s.today, cf: cfToday, st: s.today },
-    { label: `Last ${days} days`, total: cfRange + s.range, cf: cfRange, st: s.range },
-    { label: "This month", total: cfMonth + s.month, cf: cfMonth, st: s.month },
+    { label: "Today", p: strip?.today }, { label: `Last ${days} days`, p: strip?.range }, { label: "This month", p: strip?.month },
   ];
   return (
     <section className="tiles revenue-strip" aria-label="All revenue">
       {rows.map((r) => (
         <div className="tile" key={r.label}>
           <span className="muted small">All revenue · {r.label}</span>
-          <span className="hero">{rupees(r.total)}</span>
-          <span className="small muted">CreatorFlow {rupees(r.cf)} · Store {store ? rupees(r.st) : "…"}</span>
+          <span className="hero">{r.p ? inr(r.p.totals.gross_paise) : "…"}</span>
+          <span className="small muted">{r.p ? r.p.businesses.map((b) => `${b.name} ${inr(b.revenue.gross_paise)}`).join(" · ") : ""}
+            {r.p && r.p.totals.refunds_paise > 0 ? ` · refunds ${inr(r.p.totals.refunds_paise)}` : ""}</span>
         </div>
       ))}
     </section>
