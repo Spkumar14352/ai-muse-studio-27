@@ -20,3 +20,5 @@ create table if not exists public.razorpay_webhook_events (id uuid primary key d
 alter table public.payments enable row level security; alter table public.subscriptions enable row level security;
 alter table public.telegram_links enable row level security;
 grant select on all tables in schema public to anon, authenticated; grant all on all tables in schema public to service_role;
+create table if not exists auth.users (id uuid primary key, email text);
+grant usage on schema auth to anon, authenticated, service_role; grant execute on all functions in schema auth to anon, authenticated, service_role;
