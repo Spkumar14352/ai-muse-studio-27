@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { preserveProfile } from "../../hq/src/marketing-profile";
 
 export type BrandDefaultStyles = {
   visualStyle?: string;
@@ -109,17 +110,24 @@ export const upsertBrandKitFn = createServerFn({ method: "POST" })
       outro_url: data.outro_url ?? null,
       keywords: data.keywords ?? [],
       default_styles: data.default_styles ?? {},
-      metadata: data.metadata ?? {},
+      metadata: preserveProfile(data.metadata, null),
       is_default: !!data.is_default,
     };
     if (data.is_default) {
       await context.supabase.from("brand_kits").update({ is_default: false } as never).eq("user_id", context.userId);
     }
     if (data.id) {
+      // Preserve the server-owned HQ draft even when the editor had stale metadata.
+      const { data: current, error: readError } = await context.supabase
+        .from("brand_kits").select("metadata,updated_at").eq("id", data.id).eq("user_id", context.userId).single();
+      if (readError || !current) throw new Error("Brand kit not found");
+      payload.metadata = preserveProfile(data.metadata, current.metadata);
       const { data: row, error } = await context.supabase
         .from("brand_kits")
         .update(payload as never)
         .eq("id", data.id)
+        .eq("user_id", context.userId)
+        .eq("updated_at", current.updated_at)
         .select()
         .single();
       if (error) throw new Error(error.message);
