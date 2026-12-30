@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { approvalDigest, marketingSchedule, scheduleOptions, scheduleRevisionGuard } from "./marketing-schedule.server.ts";
+import { isCurrent, readDryRun } from "../../../hq/src/marketing-schedule.ts";
 import { APPROVAL_CHANNELS, applyReview, reviewState, sameBinding, type Binding, type Decision, type Packet, type Review } from "../../../hq/src/marketing-approval.ts";
 import { readProfile, reviewIssues, PRODUCTS, type Catalog } from "../../../hq/src/marketing-profile.ts";
 import { UUID, isMarketingManifest } from "../../../hq/src/marketing-render.ts";
@@ -12,7 +14,7 @@ type Job={id:string;project_id:string;manifest:unknown;status:string;output_path
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>[k,canonical(x)])):v;
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(canonical(v))).digest("hex");
-const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;return copy;};
+const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;return copy;};
 function outputMatches(j:Job,owner:string):boolean{
   return UUID.test(owner)&&UUID.test(j.id)&&UUID.test(j.project_id)&&typeof j.lease_id==="string"&&UUID.test(j.lease_id)&&!!j.completed_at&&j.status==="completed"&&j.output_path===owner+"/"+j.id+"/"+j.lease_id+".mp4"&&isMarketingManifest(j.manifest,owner,j.project_id);
 }
@@ -25,15 +27,24 @@ function recordMatches(r:Review,j:Job):boolean{
 export async function marketingApproval(db:any,owner:string,body:Record<string,unknown>,catalog:Pick<Catalog,"businesses"|"products">):Promise<Reply>{
   const action=body.action;
   const query=()=>db.from("professional_render_jobs").select("id,project_id,manifest,status,output_path,output_metadata,lease_id,completed_at,created_at").eq("user_id",owner).eq("status","completed");
-  if(action==="approval-list"){
+  if(action==="schedule-options")return scheduleOptions(db,owner);
+  if(action==="approval-list"||action==="schedule-list"){
     const {data,error}=await query().order("completed_at",{ascending:false}).limit(50);
     if(error)return fail("Could not load review queue",503);
     const items=((data??[]) as Job[]).filter((j:Job)=>outputMatches(j,owner)).map((j:Job)=>{
       let review:Review|null=null,invalid=false;
       try{review=reviewState(obj(j.output_metadata).hq_approval);if(review&&!recordMatches(review,j))invalid=true;}catch{invalid=true;}
+      if(action==="schedule-list"){
+        try{
+          const record=readDryRun(obj(j.output_metadata).hq_dry_run);
+          if(!record&&(invalid||review?.status!=="approved"))return null;
+          return {id:j.id,reviewRevision:review?.revision??0,approvalStatus:invalid?"invalid":review?.status??"unreviewed",productKey:review?.binding.productKey,
+            channels:review?.packet.platforms.map(p=>p.channel)??[],packet:review?.packet??null,record,stale:!!record&&(invalid||!isCurrent(record,review,review?approvalDigest(review):""))};
+        }catch{return {id:j.id,approvalStatus:"invalid",reviewRevision:review?.revision??0,channels:[],packet:null,record:null,stale:true};}
+      }
       return {id:j.id,projectId:j.project_id,completedAt:j.completed_at,status:invalid?"invalid":review?.status??"unreviewed",revision:review?.revision??0,productKey:review?.binding.productKey,scheduledAt:review?.status==="approved"?review.packet.scheduledAt:null,channels:review?.packet.platforms.map(p=>p.channel)??[]};
     });
-    return ok({items});
+    return ok({items:items.filter(Boolean)});
   }
   if(typeof body.jobId!=="string"||!UUID.test(body.jobId))return fail("Invalid render job ID");
   const {data,error}=await query().eq("id",body.jobId).maybeSingle();
@@ -69,6 +80,7 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
     if(storageError)return false;
     return (objects??[]).some((o:{name:string;metadata?:{size?:number;mimetype?:string}})=>o.name===job.lease_id+".mp4"&&Number(o.metadata?.size)===Number(obj(job.output_metadata).bytes)&&o.metadata?.mimetype==="video/mp4");
   };
+  if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists);
   if(action==="approval-detail"){
     let source:Awaited<ReturnType<typeof context>>|null=null,blocker="";
     try{source=await context();}catch(e){blocker=e instanceof Error?e.message:"Brief unavailable";}
@@ -100,8 +112,10 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
   let update=db.from("professional_render_jobs").update({output_metadata:{...obj(job.output_metadata),hq_approval:next}})
     .eq("id",job.id).eq("user_id",owner).eq("status","completed").eq("output_path",job.output_path).eq("lease_id",job.lease_id).eq("completed_at",job.completed_at);
   update=current?update.eq("output_metadata->hq_approval->>revision",String(current.revision)):update.is("output_metadata->hq_approval",null);
+  try{update=scheduleRevisionGuard(update,job.output_metadata);}catch{return fail("Invalid protected dry-run record",409);}
   const {data:updated,error:writeError}=await update.select("id").maybeSingle();
   if(writeError)return fail("Could not save review; reload before retrying",503);
   if(!updated)return fail("Review changed concurrently; reload before deciding",409);
   return ok({review:next});
 }
+

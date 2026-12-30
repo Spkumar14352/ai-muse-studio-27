@@ -108,7 +108,7 @@ export function MarketingApproval(){
           </div>;
         })}
         <label>Optional planned publishing time (browser local time)<input type="datetime-local" value={schedule} onChange={e=>{setSchedule(e.target.value);setDirty(true);setChecks({...EMPTY_CHECKS});}}/></label>
-        <p className="muted small">This date is an intent only; it does not trigger publishing.</p>
+        <p className="muted small">This date is an intent only; it does not trigger publishing. The dry-run queue displays the approved time in IST.</p>
         <button className="primary" disabled={!packet.platforms.length||busy} onClick={save}>{current?.status==="pending_review"?"Save new review revision":"Submit for review"}</button>
       </fieldset>
       {current?.status==="pending_review"&&<>
@@ -122,8 +122,9 @@ export function MarketingApproval(){
       {current&&<><h3>Review history</h3><ul>{[...current.history].reverse().map(e=><li key={e.revision} style={{marginBottom:6}}><b>Revision {e.revision} · {statusLabel(e.action)}</b> · {new Date(e.at).toLocaleString()}{e.note?" · "+e.note:""}{e.packet&&<details><summary>Saved publishing packet ({e.packet.platforms.length} platforms)</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(e.packet,null,2)}</pre></details>}</li>)}</ul></>}
     </div>}
     <h3>Approved publishing calendar</h3>
-    <p className="muted small">Saved approval intents only. Revalidate the current brief and output before any future publishing. No scheduled jobs or posts have been created.</p>
+    <p className="muted small">Saved approval intents only. Revalidate the current brief and output before any future publishing. Dry-run records are managed in Publishing queue; no real scheduled posts are created.</p>
     {!planned.length&&<p className="muted small">No approved scheduled reels in the recent queue.</p>}
     {planned.map(i=><p key={i.id}><b>{new Date(i.scheduledAt!).toLocaleString()}</b> · {i.productKey?PRODUCTS[i.productKey]:"Reel"} · {i.channels.map(c=>LABELS[c]).join(", ")}{Date.parse(i.scheduledAt!)<Date.now()?" · past intent":""}</p>)}
   </section>;
 }
+

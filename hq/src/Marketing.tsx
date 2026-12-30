@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { PRODUCTS, RELEASES, GOALS, template, parseProfile, matchingProduct, reviewIssues, type Catalog, type Profile, type ProductKey } from "./marketing-profile";
 
+import { MarketingSchedule } from "./MarketingSchedule";
 import { MarketingSocial } from "./MarketingSocial";
 import { MarketingApproval } from "./MarketingApproval";
 import { MarketingRenderHistory } from "./MarketingRender";
@@ -135,7 +136,9 @@ export function Marketing() {
     </>}
     <MarketingApproval />
     <MarketingSocial api={api} />
+    <MarketingSchedule api={api} />
     <MarketingRenderHistory />
   </main>;
 }
+
 

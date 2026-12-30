@@ -55,7 +55,7 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const raw = await request.text();
         if (raw.length > 16000) return fail("Request too large", 413);
         const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
-        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify"].includes(body.action ?? "")) return fail("Unknown action");
+        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel"].includes(body.action ?? "")) return fail("Unknown action");
         if (body.action?.startsWith("social-")) {
           const { marketingSocial } = await import("@/lib/hq/marketing-social.server");
           const result = await marketingSocial(db, userId, body as Record<string, unknown>);
@@ -72,7 +72,7 @@ export const Route = createFileRoute("/api/hq/marketing")({
           businesses: (businesses.data ?? []) as Catalog["businesses"],
           products: ((products.data ?? []) as { id: string; name: string }[]).map(row => ({ id: row.id, name: row.name, businessId: map.get(row.id) ?? "prodx-digital" })),
         };
-        if (body.action?.startsWith("approval-")) {
+        if (body.action?.startsWith("approval-") || body.action?.startsWith("schedule-")) {
           const { marketingApproval } = await import("@/lib/hq/marketing-approval.server");
           const result = await marketingApproval(db, userId, body as Record<string, unknown>, catalog);
           return json(request, result.body, result.status);
@@ -136,4 +136,5 @@ export const Route = createFileRoute("/api/hq/marketing")({
     },
   } },
 });
+
 
