@@ -13,8 +13,8 @@ async function api<T>(body:Record<string,unknown>):Promise<T>{
   if(!res.ok||!j.ok)throw new Error(j.error??"Render request failed");
   return j;
 }
-export function MarketingRenderSubmit({plan,assets,rights,start,day,stale,onBusy}:{
-  plan:Creative;assets:{role:Role;file:File}[];rights:boolean;start:string;day:number;stale:boolean;onBusy:(busy:boolean)=>void;
+export function MarketingRenderSubmit({plan,assets,rights,start,day,stale,onBusy,generatedVoice,externalBusy}:{
+  plan:Creative;assets:{role:Role;file:File}[];rights:boolean;start:string;day:number;stale:boolean;onBusy:(busy:boolean)=>void;generatedVoice?:File|null;externalBusy?:boolean;
 }){
   const [availability,setAvailability]=useState<{enabled:boolean;available:boolean}|null>(null);
   const [voice,setVoice]=useState<File|null>(null);
@@ -25,13 +25,14 @@ export function MarketingRenderSubmit({plan,assets,rights,start,day,stale,onBusy
   const [status,setStatus]=useState<Job|null>(null);
   const [confirmed,setConfirmed]=useState(false);
   const submitting=useRef(false);
+  useEffect(()=>{if(generatedVoice&&!attempt){setVoice(generatedVoice);setVoiceRights(false);setConfirmed(false);}},[generatedVoice,attempt]);
   useEffect(()=>{setConfirmed(false);},[assets,rights,stale,voice,voiceRights]);
   const check=async()=>{try{setAvailability(await api<{enabled:boolean;available:boolean}>({action:"render-availability"}));setMessage("");}catch(e){setMessage(e instanceof Error?e.message:"Unavailable");}};
   const files=[...assets.map(a=>({role:a.role,file:a.file})),...(voice?[{role:"narration" as const,file:voice}]:[])];
   const media:RenderMedia[]=files.map(a=>({role:a.role,mime:a.file.type,size:a.file.size}));
   const valid=assets.length===6&&media.every(mediaValid)&&rights&&(!voice||voiceRights);
   const submit=async()=>{
-    if(submitting.current||busy||attempt||stale||!valid||!availability?.available||!confirmed)return;
+    if(submitting.current||busy||externalBusy||attempt||stale||!valid||!availability?.available||!confirmed)return;
     submitting.current=true;setBusy(true);onBusy(true);
     try{
       const {data}=await supabase.auth.getSession();
@@ -55,19 +56,19 @@ export function MarketingRenderSubmit({plan,assets,rights,start,day,stale,onBusy
   const refresh=async()=>{if(!attempt)return;try{const r=await api<{job:Job}>({action:"render-status",projectId:attempt});setStatus(r.job);setMessage("");}catch(e){setMessage(e instanceof Error?e.message:"Status unavailable");}};
   return <div style={{borderTop:"1px solid var(--border, #7775)",marginTop:16,paddingTop:12}}>
     <h3>Produce MP4 with existing server worker</h3>
-    <p className="muted small">1080 × 1920 · 30 FPS · six owned scenes · static overlays. No automatic AI generation or publishing. Optional recorded narration is trimmed/padded to runtime; verify sync manually.</p>
-    <button disabled={busy} onClick={()=>void check()}>Check worker availability</button>
+    <p className="muted small">1080 × 1920 · 30 FPS · six owned scenes · static overlays. No automatic publishing. Optional selected narration is trimmed/padded to runtime; verify sync manually.</p>
+    <button disabled={busy||externalBusy} onClick={()=>void check()}>Check worker availability</button>
     {availability&&<p className="muted small">{availability.available?"Worker reports online":availability.enabled?"No worker online":"HQ rendering disabled by deployment configuration"}</p>}
     <p>{assets.length}/6 scene files · max {MAX_RENDER_BYTES/1024/1024} MiB per file. Native clip audio muted.</p>
     <label style={{display:"grid",gap:5}}>Optional owned narration (MP3, WAV, M4A, WebM)
-      <input type="file" disabled={busy||!!attempt} accept="audio/mpeg,audio/wav,audio/mp4,audio/webm" onChange={e=>{setVoice(e.target.files?.[0]??null);setVoiceRights(false);setConfirmed(false);}}/>
+      <input type="file" disabled={busy||externalBusy||!!attempt} accept="audio/mpeg,audio/wav,audio/mp4,audio/webm" onChange={e=>{setVoice(e.target.files?.[0]??null);setVoiceRights(false);setConfirmed(false);}}/>
     </label>
-    {voice&&<><p>{voice.name} <button disabled={busy||!!attempt} onClick={()=>{setVoice(null);setVoiceRights(false);setConfirmed(false);}}>Remove</button></p>
-      <label><input type="checkbox" disabled={busy||!!attempt} checked={voiceRights} onChange={e=>setVoiceRights(e.target.checked)}/> I own or have permission to use this recording.</label></>}
+    {voice&&<><p>{voice.name} <button disabled={busy||externalBusy||!!attempt} onClick={()=>{setVoice(null);setVoiceRights(false);setConfirmed(false);}}>Remove</button></p>
+      <label><input type="checkbox" disabled={busy||externalBusy||!!attempt} checked={voiceRights} onChange={e=>setVoiceRights(e.target.checked)}/> I own or have permission to use this recording.</label></>}
     <p className="muted small">Without narration the export is silent. Existing render worker has no app AI credit charge; hosting, storage and bandwidth may have costs. No provider rates are inferred.</p>
-    <label style={{display:"block"}}><input type="checkbox" disabled={busy||!!attempt||stale} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm the selected inputs and want to upload and queue this draft render.</label>
-    <button className="primary" disabled={busy||!!attempt||stale||!valid||!confirmed||!availability?.available} onClick={()=>void submit()}>{busy?"Working…":"Upload and queue render"}</button>
-    {attempt&&<p className="muted small" style={{overflowWrap:"anywhere"}}>Attempt: {attempt} <button disabled={busy} onClick={()=>void refresh()}>Check status</button></p>}
+    <label style={{display:"block"}}><input type="checkbox" disabled={busy||externalBusy||!!attempt||stale} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm the selected inputs and want to upload and queue this draft render.</label>
+    <button className="primary" disabled={busy||externalBusy||!!attempt||stale||!valid||!confirmed||!availability?.available} onClick={()=>void submit()}>{busy?"Working…":"Upload and queue render"}</button>
+    {attempt&&<p className="muted small" style={{overflowWrap:"anywhere"}}>Attempt: {attempt} <button disabled={busy||externalBusy} onClick={()=>void refresh()}>Check status</button></p>}
     {message&&<p role="status">{message}</p>}
     {status&&<p>{status.status} · {Math.round(status.progress*100)}% {status.url&&<a href={status.url} target="_blank" rel="noopener noreferrer">Open verified MP4</a>}</p>}
   </div>;

@@ -55,7 +55,7 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const raw = await request.text();
         if (raw.length > 16000) return fail("Request too large", 413);
         const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
-        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry"].includes(body.action ?? "")) return fail("Unknown action");
+        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status"].includes(body.action ?? "")) return fail("Unknown action");
         const [businesses, products, mappings] = await Promise.all([
           db.from("hq_businesses").select("id,name,status").order("name"),
           db.from("pxs_products").select("id,name").order("name"),
@@ -67,6 +67,11 @@ export const Route = createFileRoute("/api/hq/marketing")({
           businesses: (businesses.data ?? []) as Catalog["businesses"],
           products: ((products.data ?? []) as { id: string; name: string }[]).map(row => ({ id: row.id, name: row.name, businessId: map.get(row.id) ?? "prodx-digital" })),
         };
+        if (body.action?.startsWith("media-")) {
+          const { marketingMedia } = await import("@/lib/hq/marketing-media.server");
+          const result = await marketingMedia(db, userId, body as Record<string, unknown>, catalog, request);
+          return json(request, result.body, result.status);
+        }
         if (body.action?.startsWith("render-")) {
           const { marketingRender } = await import("@/lib/hq/marketing-render.server");
           const result = await marketingRender(db, userId, body as Record<string, unknown>, catalog);
