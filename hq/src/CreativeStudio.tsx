@@ -3,7 +3,9 @@ import type { Profile } from "./marketing-profile";
 import type { CalendarItem } from "./campaign-intelligence";
 import { buildCreative, draftSrt, factChoices, hookVariants, promoSceneHandoff, qualityFindings, validAsset, type AssetRef, type Creative, type Duration, type Hook, type Role } from "./creative-orchestration";
 
-type LocalAsset = AssetRef & { url: string };
+import { MarketingRenderSubmit } from "./MarketingRender";
+
+type LocalAsset = AssetRef & { url: string; file: File };
 const field = { display: "grid", gap: 5 } as const;
 function download(name: string, content: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], {type}));
@@ -22,6 +24,8 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
   const [assets, setAssets] = useState<LocalAsset[]>([]);
   const [rights, setRights] = useState(false);
   const [error, setError] = useState("");
+  const [renderBusy, setRenderBusy] = useState(false);
+  const [renderRevision, setRenderRevision] = useState(0);
   const urls = useRef(new Map<Role, string>());
   useEffect(() => { const current = urls.current; return () => { current.forEach(u => URL.revokeObjectURL(u)); current.clear(); }; }, []);
   const item = calendar.find(i => i.day === day);
@@ -37,18 +41,19 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
     if (!item) return;
     try {
       const next = buildCreative({profile,item,kitId,revision,duration,hookId,fact});
-      clearMedia(); setPlan(next); setPlanKey(configKey); setSelected("hook"); setError("");
+      clearMedia(); setRenderRevision(v=>v+1); setPlan(next); setPlanKey(configKey); setSelected("hook"); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not prepare creative draft."); }
   };
   const attach = (role: Role, file: File | undefined) => {
-    if (!file || stale) return;
+    if (!file || stale || renderBusy) return;
     if (!validAsset(file)) { setError("Select PNG, JPEG or WebP up to 20 MB, or MP4/WebM up to 200 MB."); return; }
     const old = urls.current.get(role); if (old) URL.revokeObjectURL(old);
     const url = URL.createObjectURL(file); urls.current.set(role,url);
-    setAssets(a => [...a.filter(x => x.role !== role), {role,fileName:file.name,mime:file.type,size:file.size,lastModified:file.lastModified,url}]);
+    setAssets(a => [...a.filter(x => x.role !== role), {role,fileName:file.name,mime:file.type,size:file.size,lastModified:file.lastModified,url,file}]);
     setRights(false); setError("");
   };
   const detach = (role: Role) => {
+    if(renderBusy)return;
     const url = urls.current.get(role); if (url) URL.revokeObjectURL(url);
     urls.current.delete(role); setAssets(a=>a.filter(x=>x.role!==role)); setRights(false);
   };
@@ -59,8 +64,8 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
   };
 
   return <section className="card">
-    <header><div><h2>Creative studio</h2><p className="muted small">Generate a rule-based creative draft from one calendar idea. No AI credits, rendering, approval or posting.</p></div></header>
-    <div style={{display:"grid",gap:10}}>
+    <header><div><h2>Creative studio</h2><p className="muted small">Generate a rule-based creative draft from one calendar idea. No AI generation or publishing. Optional server rendering below.</p></div></header>
+    <fieldset disabled={renderBusy} style={{display:"grid",gap:10,border:0,padding:0,margin:0}}>
       <label style={field}>Calendar concept<select value={day} onChange={e=>setDay(Number(e.target.value))}>{calendar.map(i=><option key={i.day} value={i.day}>{i.date} · {i.theme} · {i.format}</option>)}</select></label>
       <label style={field}>Video duration<select value={duration} onChange={e=>setDuration(Number(e.target.value) as Duration)}><option value={30}>30 seconds</option><option value={60}>60 seconds (extended draft)</option></select></label>
       <fieldset style={{border:0,padding:0,margin:0}}><legend>Original hook options</legend>
@@ -70,7 +75,7 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
         <select value={fact} onChange={e=>setFact(e.target.value)}>{facts.map(f=><option key={f} value={f}>{f}</option>)}</select>
       </label>
       <button className="primary" disabled={!item || !fact} onClick={build}>{plan?"Regenerate draft (clears media selection)":"Generate creative draft"}</button>
-    </div>
+    </fieldset>
     {error && <p role="alert" className="alert">{error}</p>}
     {plan && <>
       {stale && <p role="status" className="alert">Inputs changed. Regenerate the creative before attaching media or exporting.</p>}
@@ -89,8 +94,8 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
           <h3>{scene.role} · {scene.startSec}–{scene.endSec}s</h3>
           <p><b>Narration:</b> {scene.voiceover}</p><p><b>Shot direction:</b> {scene.visual}</p>
           <p><b>Transition:</b> {scene.transition} · test caption safe zones on the actual target app.</p>
-          <label style={field}>Select owned local media for this scene<input type="file" key={scene.role + ":" + planKey} disabled={stale} accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" onChange={e=>{attach(scene.role,e.target.files?.[0]);e.currentTarget.value="";}} /></label>
-          {media && <p style={{overflowWrap:"anywhere"}}>{media.fileName} <button onClick={()=>detach(scene.role)}>Remove</button></p>}
+          <label style={field}>Select owned local media for this scene<input type="file" key={scene.role + ":" + planKey} disabled={stale||renderBusy} accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" onChange={e=>{attach(scene.role,e.target.files?.[0]);e.currentTarget.value="";}} /></label>
+          {media && <p style={{overflowWrap:"anywhere"}}>{media.fileName} <button disabled={renderBusy} onClick={()=>detach(scene.role)}>Remove</button></p>}
           <p className="muted small">Local preview only; files are not uploaded or bundled in the export. Media playback is not a rendered reel.</p>
         </div>
       </div>}
@@ -99,7 +104,7 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
       </tbody></table></div>
       <h3>Voiceover script</h3><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{plan.voiceoverScript}</p>
       <h3>Caption and cover</h3><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{plan.caption}</p><p><b>Cover text:</b> {plan.thumbnailText}</p><p className="muted small">{plan.thumbnailConcept}</p>
-      <label style={{display:"block"}}><input type="checkbox" disabled={stale || !assets.length} checked={rights} onChange={e=>setRights(e.target.checked)}/> I own or have permission to use all selected media.</label>
+      <label style={{display:"block"}}><input type="checkbox" disabled={stale || !assets.length || renderBusy} checked={rights} onChange={e=>setRights(e.target.checked)}/> I own or have permission to use all selected media.</label>
       <h3>Draft quality checks</h3>
       <ul>{findings.map((f,i)=><li key={i}><b>{f.severity==="blocker"?"Production blocker":"Review"}:</b> {f.message}</li>)}</ul>
       <p className="muted small">No quality check verifies actual media, speech timing, product claims or approval. Export is an unapproved draft even if local blockers are clear.</p>
@@ -107,6 +112,7 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
         <button className="primary" disabled={stale} onClick={exportCreative}>Export creative draft (.json)</button>
         <button disabled={stale} onClick={()=>download(plan.productKey+"-"+plan.calendarDate+"-draft.srt",draftSrt(plan),"text/plain;charset=utf-8")}>Export draft subtitles (.srt)</button>
       </div>
+      <MarketingRenderSubmit key={renderRevision} plan={plan} assets={assets} rights={rights} start={calendar[0]?.date??""} day={day} stale={stale} onBusy={setRenderBusy}/>
     </>}
   </section>;
 }

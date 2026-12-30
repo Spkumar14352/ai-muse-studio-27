@@ -28,3 +28,7 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## Marketing automation — M3 checkpoint
 - HQ creative studio: 30/60-second product-specific bilingual draft hooks, exact selected fact and CTA, six-scene storyboard, local owned-media preview/manifest, draft QA, SRT and JSON promo-scene handoff. No paid AI calls, rendering or publishing. See [M3](../../docs/MARKETING_AUTOMATION_M3.md).
 - Native Node fixture tests: 19/19 passed (6 M3 + 13 regressions). M2 preview checks both successful at M3 start; M3 full build and staging acceptance pending.
+
+## Marketing automation — M4 checkpoint
+- HQ rendering integration: existing private upload + project reservation + durable worker queue, gated by explicit HQ/server flags; 1080p portrait MP4, optional owned narration, render history, cancel/retry/status. No paid provider calls or deployment. See [M4](../../docs/MARKETING_AUTOMATION_M4.md).
+- 24/24 native fixtures and actual local FFmpeg 30s/1080x1920/30fps silent synthetic smoke passed. Hosted Supabase/worker, full build and paid AI orchestration pending; M3 both Vercel previews passed before M4.
