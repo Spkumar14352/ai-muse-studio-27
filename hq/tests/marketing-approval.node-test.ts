@@ -7,7 +7,9 @@ import { buildCalendar } from "../src/campaign-intelligence.ts";
 import { buildCreative, ROLES } from "../src/creative-orchestration.ts";
 import { renderManifest } from "../src/marketing-render.ts";
 import { REQUIRED_SCOPES } from "../../src/lib/hq/social-account-probe.server.ts";
-import { type DryRun } from "../src/marketing-schedule.ts";
+import { type DryRun, canAutoRun, retryDelayMs } from "../src/marketing-schedule.ts";
+import { runDryRunWorker } from "../../src/lib/hq/dry-run-worker.server.ts";
+import { authorizeWorker, workerConfiguration } from "../../src/lib/hq/dry-run-worker-config.server.ts";
 
 const owner="11111111-1111-4111-8111-111111111111",project="22222222-2222-4222-8222-222222222222",jobId="33333333-3333-4333-8333-333333333333",lease="44444444-4444-4444-8444-444444444444",kitId="55555555-5555-4555-8555-555555555555";
 const now=Date.parse("2026-12-30T10:00:00Z");
@@ -64,14 +66,14 @@ function fixture(){
  };
  let storageExists=true;
  const get=(r:Record<string,unknown>,key:string):unknown=>{
-  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run)(->>revision)?$/);if(!m)return r[key];
+  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
   const value=(r.output_metadata as Record<string,unknown>)?.[m[1]]??null;
-  return m[2]?String((value as {revision?:number}|null)?.revision??""):value;
+  return m[2]?String((value as Record<string,unknown>|null)?.[m[2]]??""):value;
  };
- const db={from(table:string){
+ const db={async rpc(_name:string,args:{_user_id:string;_role:string}){return {data:args._user_id===owner&&args._role==="admin",error:null};},from(table:string){
    const predicates:Array<(r:Record<string,unknown>)=>boolean>=[];let patch:Record<string,unknown>|null=null;let max=100;
    const exec=()=>{const found=(tables[table]??[]).filter(r=>predicates.every(p=>p(r))).slice(0,max);if(patch)found.forEach(r=>Object.assign(r,patch));return structuredClone(found);};
-   const q={select(){return q;},eq(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},is(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},in(k:string,v:unknown[]){predicates.push(r=>v.includes(get(r,k)));return q;},order(){return q;},limit(n:number){max=n;return q;},update(p:Record<string,unknown>){patch=p;return q;},async maybeSingle(){return {data:exec()[0]??null,error:null};},then(resolve:(v:unknown)=>unknown){return Promise.resolve({data:exec(),error:null}).then(resolve);}};
+   const q={select(){return q;},eq(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},is(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},in(k:string,v:unknown[]){predicates.push(r=>v.includes(get(r,k)));return q;},lte(k:string,v:string){predicates.push(r=>String(get(r,k))<=v);return q;},order(){return q;},limit(n:number){max=n;return q;},update(p:Record<string,unknown>){patch=p;return q;},async maybeSingle(){return {data:exec()[0]??null,error:null};},then(resolve:(v:unknown)=>unknown){return Promise.resolve({data:exec(),error:null}).then(resolve);}};
    return q;
   },storage:{from(){return {async list(){return {data:storageExists?[{name:lease+".mp4",metadata:{size:1024,mimetype:"video/mp4"}}]:[],error:null};},async createSignedUrl(){return {data:{signedUrl:"https://example.com/fixture.mp4"}};}};}}};
  const catalog={businesses:[{id:"b",name:"Fixture",status:"active"}],products:[]};
@@ -189,4 +191,75 @@ test("M5C missing exact media, stale source, or missing recorded grants blocks s
  g.tables.brand_kits[0].updated_at="changed";
  assert.equal((await g.call(runRequest)).status,200);
  assert.equal((g.job.output_metadata.hq_dry_run as DryRun).status,"blocked");
+}));
+
+const workerEnv={HQ_DRY_RUN_WORKER_OWNER_ID:owner,HQ_DRY_RUN_WORKER_ENABLED:"true",HQ_DRY_RUN_WORKER_SECRET:"fixture-background-secret-not-real-00000000"};
+const withWorker=async(fn:()=>Promise<void>)=>withTestKey(async()=>{
+ const saved=Object.fromEntries(Object.keys(workerEnv).map(k=>[k,process.env[k]]));
+ Object.assign(process.env,workerEnv);
+ try{await fn();}finally{for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+});
+const autoEnable={action:"schedule-auto-enable",jobId,expectedReviewRevision:2,expectedScheduleRevision:1};
+const readyWorkerFixture=async(scheduledAt:string|null=null)=>{
+ const f=fixture();setupSchedule(f);f.tables.hq_businesses=f.catalog.businesses;f.tables.pxs_products=[];f.tables.hq_product_business=[];
+ await approveFixture(f,scheduledAt);assert.equal((await f.call(queueRequest)).status,200);return f;
+};
+test("M5D dedicated worker requires strong separate secret, owner and explicit enabled flag",()=>{
+ assert.equal(workerConfiguration({}).enabled,false);
+ assert.equal(workerConfiguration({...workerEnv,HQ_DRY_RUN_WORKER_ENABLED:"false"}).enabled,false);
+ assert.equal(authorizeWorker("wrong",workerEnv),false);
+ assert.equal(authorizeWorker(workerEnv.HQ_DRY_RUN_WORKER_SECRET,workerEnv),true);
+ assert.equal(authorizeWorker(workerEnv.HQ_DRY_RUN_WORKER_SECRET,{...workerEnv,HQ_DRY_RUN_WORKER_SECRET:"short"}),false);
+ assert.equal(workerConfiguration({...workerEnv,HQ_DRY_RUN_WORKER_OWNER_ID:"invalid"}).configured,false);
+});
+test("M5D worker processes only due opt-in records, preserves approval, concurrent tick cannot duplicate",()=>withWorker(async()=>{
+ const f=await readyWorkerFixture();
+ assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+ assert.equal((await f.call(autoEnable)).status,200);
+ const [a,b]=await Promise.all([runDryRunWorker(f.db,owner),runDryRunWorker(f.db,owner)]);
+ assert.equal(a.simulated+b.simulated,1);
+ const r=f.job.output_metadata.hq_dry_run as DryRun;
+ assert.equal(r.status,"simulated");assert.equal(r.attempts,1);assert.equal(r.automatic,false);
+ assert.equal(r.history.at(-1)?.actor,"automatic-dry-run");
+ assert.equal((f.job.output_metadata.hq_approval as Review).status,"approved");
+ assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+}));
+test("M5D future record, wrong owner, global kill switch and per-job pause prevent execution",()=>withWorker(async()=>{
+ const f=await readyWorkerFixture(new Date(Date.now()+3600000).toISOString());
+ assert.equal((await f.call(autoEnable)).status,200);
+ assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+ assert.equal((await runDryRunWorker(f.db,project)).scanned,0);
+ process.env.HQ_DRY_RUN_WORKER_ENABLED="false";
+ assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+ assert.equal((await f.call({...autoEnable,action:"schedule-auto-disable",expectedScheduleRevision:2})).status,200);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).automatic,false);
+ process.env.HQ_DRY_RUN_WORKER_ENABLED="true";
+ assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+}));
+test("M5D revoked approval pauses automatic record without simulation",()=>withWorker(async()=>{
+ const f=await readyWorkerFixture();assert.equal((await f.call(autoEnable)).status,200);
+ assert.equal((await f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Revoked fixture"})).status,200);
+ const result=await runDryRunWorker(f.db,owner);
+ assert.equal(result.paused,1);assert.equal(result.simulated,0);
+ const r=f.job.output_metadata.hq_dry_run as DryRun;assert.equal(r.automatic,false);assert.equal(r.attempts,0);
+}));
+test("M5D blocked destinations back off exponentially and stop after five attempts",()=>withWorker(async()=>{
+ const f=await readyWorkerFixture();assert.equal((await f.call(autoEnable)).status,200);
+ f.tables.platform_connections[0].account_id="bad-account";
+ for(let attempt=1;attempt<=5;attempt++){
+  const summary=await runDryRunWorker(f.db,owner);assert.equal(summary.blocked,1);
+  const r=f.job.output_metadata.hq_dry_run as DryRun;assert.equal(r.attempts,attempt);
+  if(attempt<5){
+   assert.equal(r.automatic,true);assert.ok(Date.parse(r.nextAttemptAt!)>=Date.now()+retryDelayMs(attempt)-1000);
+   assert.equal(canAutoRun(r,Date.now()),false);assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+   // Move only the fixture clock marker; no wall-clock wait or real API.
+   r.nextAttemptAt=new Date(Date.now()-1).toISOString();
+  }else{assert.equal(r.automatic,false);assert.equal(r.nextAttemptAt,null);}
+ }
+ assert.equal((await runDryRunWorker(f.db,owner)).scanned,0);
+}));
+test("M5D worker refuses configured owner without current admin role",()=>withWorker(async()=>{
+ const f=await readyWorkerFixture();assert.equal((await f.call(autoEnable)).status,200);
+ f.db.rpc=async()=>({data:false,error:null});await assert.rejects(()=>runDryRunWorker(f.db,owner),/not an administrator/);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).attempts,0);
 }));

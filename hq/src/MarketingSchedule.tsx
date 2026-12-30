@@ -11,6 +11,7 @@ const ist=(iso:string)=>new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata"
 export function MarketingSchedule({api}:{api:Api}){
   const [items,setItems]=useState<Item[]>([]);
   const [accounts,setAccounts]=useState<Account[]>([]);
+  const [workerEnabled,setWorkerEnabled]=useState(false);
   const [chosen,setChosen]=useState<Record<string,Partial<Record<Channel,string>>>>({});
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -21,15 +22,15 @@ export function MarketingSchedule({api}:{api:Api}){
   useEffect(()=>{const timer=window.setInterval(()=>setClock(Date.now()),30000);return()=>window.clearInterval(timer);},[]);
   useEffect(()=>{
     const c=new AbortController();setLoading(true);setChosen({});
-    void Promise.all([api<{items:Item[]}>({action:"schedule-list"},c.signal),api<{accounts:Account[]}>({action:"schedule-options"},c.signal)])
-      .then(([i,a])=>{if(!c.signal.aborted){setItems(i.items);setAccounts(a.accounts);setClock(Date.now());}})
-      .catch(e=>{if(!c.signal.aborted){setItems([]);setAccounts([]);setMessage(e instanceof Error?e.message:"Dry-run queue unavailable");}})
+    void Promise.all([api<{items:Item[]}>({action:"schedule-list"},c.signal),api<{accounts:Account[];workerEnabled:boolean}>({action:"schedule-options"},c.signal)])
+      .then(([i,a])=>{if(!c.signal.aborted){setItems(i.items);setAccounts(a.accounts);setWorkerEnabled(a.workerEnabled===true);setClock(Date.now());}})
+      .catch(e=>{if(!c.signal.aborted){setItems([]);setAccounts([]);setWorkerEnabled(false);setMessage(e instanceof Error?e.message:"Dry-run queue unavailable");}})
       .finally(()=>{if(!c.signal.aborted)setLoading(false);});
     return()=>c.abort();
   },[api,reload]);
-  async function action(item:Item,kind:"schedule-create"|"schedule-run"|"schedule-cancel"){
+  async function action(item:Item,kind:"schedule-create"|"schedule-run"|"schedule-cancel"|"schedule-auto-enable"|"schedule-auto-disable"){
     if(lock.current)return;
-    if(!window.confirm(kind==="schedule-create"?"Queue this exact approved reel and selected accounts for a dry-run only?":kind==="schedule-run"?"Run the simulation now? No social API is called or post created.":"Cancel this dry-run record?"))return;
+    if(!window.confirm(kind==="schedule-create"?"Queue this exact approved reel and selected accounts for a dry-run only?":kind==="schedule-run"?"Run the simulation now? No social API is called or post created.":kind==="schedule-auto-enable"?"Enable background simulation for this approved reel? No provider calls or social posting.":kind==="schedule-auto-disable"?"Pause automatic processing for this reel?":"Cancel this dry-run record?"))return;
     lock.current=true;setBusy(true);setMessage("");
     try{
       const r=await api<{record:DryRun}>({action:kind,jobId:item.id,expectedReviewRevision:item.reviewRevision,expectedScheduleRevision:item.record?.revision??0,
@@ -40,7 +41,9 @@ export function MarketingSchedule({api}:{api:Api}){
   }
   const sorted=[...items].sort((a,b)=>(a.record?.dueAt??a.packet?.scheduledAt??"").localeCompare(b.record?.dueAt??b.packet?.scheduledAt??""));
   return <section className="card">
-    <header><div><h2>Publishing queue</h2><p className="muted small">Dry-run only · No real posting, external provider calls, or automatic background dispatch.</p></div><span className="badge">Simulation</span></header>
+    <header><div><h2>Publishing queue</h2><p className="muted small">Dry-run only · No real posting or external provider calls.</p></div><span className="badge">Simulation</span></header>
+    <p className="small">Worker configuration: {workerEnabled?"Enabled (scheduler must be configured separately)":"Paused / not configured"}. Individual reels must opt in. Refresh to see latest results.</p>
+    <p className="muted small">Recent queue: {items.filter(i=>!i.stale&&i.record?.automatic).length} automatic · {items.filter(i=>i.record?.status==="simulated").length} simulated · {items.filter(i=>i.record?.status==="blocked").length} blocked · {items.filter(i=>i.record?.status==="blocked"&&i.record.attempts>=5).length} attempts exhausted.</p>
     <div className="controls"><button disabled={busy||loading} onClick={()=>{setMessage("");setReload(n=>n+1);}}>Refresh queue</button></div>
     {message&&<p role="status" className="alert">{message}</p>}
     {loading&&<p>Loading approved reels and destinations…</p>}
@@ -50,16 +53,21 @@ export function MarketingSchedule({api}:{api:Api}){
       const canCreate=item.approvalStatus==="approved"&&!!item.packet&&(!record||record.approvalRevision<item.reviewRevision);
       const canRun=!!record&&!item.stale&&["queued","blocked"].includes(record.status)&&Date.parse(record.dueAt)<=clock&&record.attempts<5;
       const canCancel=!!record&&["queued","blocked"].includes(record.status);
+      const canAutoEnable=!!record&&!item.stale&&canCancel&&!record.automatic&&record.attempts<5&&workerEnabled;
       return <div key={item.id} style={{borderTop:"1px solid var(--border,#7775)",paddingBlock:12,display:"grid",gap:8}}>
         <header><div><b>{item.productKey?PRODUCTS[item.productKey]:"Rendered reel"}</b><p className="muted small">{item.id.slice(0,8)} · approval revision {item.reviewRevision}</p></div>
           <span className="badge">{item.stale?"Approval changed":record?.status??item.approvalStatus}</span></header>
         <p className="small">Approved time: {item.packet?.scheduledAt?ist(item.packet.scheduledAt):"Immediate dry-run when queued"}</p>
         {item.packet?.platforms.map(p=><details key={p.channel}><summary>{LABEL[p.channel]} · approved copy</summary><b>{p.title}</b><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{p.caption}</p><p>{p.hashtags.join(" ")}</p></details>)}
         {record&&<><p className="small">Dry-run due: {ist(record.dueAt)} · attempts {record.attempts}/5 · revision {record.revision}</p>
+          <p className="small">Automation: {record.automatic?"Enabled":"Off"}{record.nextAttemptAt?" · Next attempt "+ist(record.nextAttemptAt):""}</p>
+          {record.status==="blocked"&&record.attempts>=5&&<p role="alert">Automatic retries exhausted. Cancel this record or review a new revision.</p>}
+          {record.history.at(-1)?.message&&<p className="small" role="status">{record.history.at(-1)?.message}</p>}
           <ul>{record.destinations.map(d=><li key={d.channel}>{LABEL[d.channel]}: {d.label}</li>)}</ul>
           {item.stale&&<p role="alert">The approval changed. This record cannot execute again.</p>}
           {record.status==="simulated"&&<p className="small">Simulation completed. No social media post was made.</p>}
           <div className="controls"><button disabled={busy||loading||!canRun} onClick={()=>void action(item,"schedule-run")}>{record.status==="blocked"?"Retry dry-run":"Run due dry-run"}</button>{canCancel&&<button disabled={busy||loading} onClick={()=>void action(item,"schedule-cancel")}>Cancel</button>}</div>
+          <div className="controls">{record.automatic?<button disabled={busy||loading} onClick={()=>void action(item,"schedule-auto-disable")}>Pause automatic dry-run</button>:canAutoEnable?<button disabled={busy||loading} onClick={()=>void action(item,"schedule-auto-enable")}>Enable automatic dry-run</button>:null}</div>
           <details><summary>Dry-run history ({record.history.length})</summary><ul>{[...record.history].reverse().map(e=><li key={e.revision}>{ist(e.at)} · {e.action} · {e.message}</li>)}</ul></details>
         </>}
         {canCreate&&<fieldset disabled={busy||loading} style={{display:"grid",gap:8,padding:10,minWidth:0,border:"1px solid var(--border,#7775)"}}>
@@ -71,6 +79,7 @@ export function MarketingSchedule({api}:{api:Api}){
         </fieldset>}
       </div>;
     })}
-    <p className="muted small">Queued items become eligible at the approved time (IST displayed). Click Run due dry-run to process; this does not schedule a real post.</p>
+    <p className="muted small">Queued items become eligible at the approved time (IST displayed). Click Run due dry-run for manual simulation, or opt into the background worker after its scheduler is configured. No real post is scheduled.</p>
   </section>;
 }
+
