@@ -20,3 +20,7 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## Marketing automation — M1 checkpoint
 - Implemented [M1](../../docs/MARKETING_AUTOMATION_M1.md) on feature/marketing-m1: HQ draft briefs, four product identities, explicit owned kit and registry mapping, authenticated admin API, no paid generation or publication.
 - Seven native Node fixture tests passed; full builds, live/staging authorization and owner acceptance pending. No production changes.
+
+## Marketing automation — M2 checkpoint
+- HQ campaign intelligence: saved owner-scoped research evidence, separate AI suggestions/manual observations, bilingual 30-day draft calendar, exact INR manual cost estimate, JSON export. No new provider/credits/schema or publishing action. See [M2](../../docs/MARKETING_AUTOMATION_M2.md).
+- Native Node fixture suite: 13/13 passed (6 M2 + 7 M1); full builds and staging authorization remain pending. M1 preview checks both successful at start of M2. Review before merge or deploy.
