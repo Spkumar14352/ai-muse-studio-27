@@ -152,6 +152,26 @@ def compose(manifest, directory, download, progress, cancelled):
     progress("preparing_assets", 0.02)
     for item in [*manifest["scenes"], *manifest["audio"]]:
         asset(item["path"])
+    timed_hq = any("/hq-marketing/" in scene["path"] and re.fullmatch(
+        r"(hook|problem|solution|demo|payoff|cta)-part-[1-9][0-9]*", scene.get("sceneId", "")
+    ) for scene in manifest["scenes"])
+    if timed_hq:
+        narration = next((item for item in manifest["audio"] if item["track"] == "narration" and item["gain"] > 0), None)
+        if not narration:
+            raise RenderError("Timed subtitles require narration")
+        info = asset(narration["path"])[1]
+        audio_stream = next((item for item in info["streams"] if item["codec_type"] == "audio"), None)
+        if not audio_stream:
+            raise RenderError("Timed subtitles require valid audio")
+        voice_seconds = float(audio_stream.get("duration") or info["format"].get("duration") or 0)
+        last_caption_end = 0
+        cursor = 0
+        for scene in manifest["scenes"]:
+            cursor += scene["frames"]
+            if scene.get("overlay"):
+                last_caption_end = cursor / fps
+        if voice_seconds <= 0 or voice_seconds > duration + 0.25 or last_caption_end > voice_seconds + 0.25:
+            raise RenderError("Reviewed subtitle timestamps or narration exceed the available audio timeline")
     start = 0
     for index, scene in enumerate(manifest["scenes"]):
         path, info = asset(scene["path"])
@@ -184,9 +204,15 @@ def compose(manifest, directory, download, progress, cancelled):
             text = directory / f"overlay-{index}.txt"
             text.write_text(overlay, encoding="utf-8")
             font = "Noto Sans Telugu" if re.search(r"[ఀ-౿]", overlay) else "Noto Sans"
+            # Conservative width-aware sizing for HQ overlays, including long Telugu lines.
+            # Existing non-HQ rendering retains its original appearance.
+            font_size = max(18, height // 25)
+            if "/hq-marketing/" in scene["path"]:
+                longest = max(1, max(len(line) for line in overlay.splitlines()))
+                font_size = max(12, min(font_size, int(width * 0.78 / longest)))
             # Safe textfile and expansion=none: text is never interpreted as filter syntax.
             filters += (f",drawtext=font='{font}':textfile='{text}':expansion=none:"
-                        f"fontsize={max(18, height // 25)}:fontcolor=white:"
+                        f"fontsize={font_size}:fontcolor=white:"
                         "box=1:boxcolor=black@0.65:boxborderw=12:x=(w-tw)/2:y=h*0.78")
 
         run([*ffmpeg, *seek, *input_args(path), "-map", "0:v:0", "-an",
@@ -246,6 +272,8 @@ def compose(manifest, directory, download, progress, cancelled):
     actual_duration = float(metadata["format"]["duration"])
     numerator, denominator = map(int, video.get("avg_frame_rate", "0/1").split("/"))
     actual_fps = numerator / denominator if denominator else 0
+    if timed_hq and int(video.get("nb_frames", 0)) != sum(scene["frames"] for scene in manifest["scenes"]):
+        raise RenderError("Timed subtitle frame count differs from the manifest")
     if (video.get("width"), video.get("height"), video.get("codec_name")) != (width, height, "h264") or (
         abs(actual_duration - duration) > 0.15 or abs(actual_fps - fps) > 0.05
     ) or (mixed and (audio_stream.get("codec_name"), audio_stream.get("sample_rate")) != ("aac", "48000")):
@@ -263,6 +291,7 @@ def compose(manifest, directory, download, progress, cancelled):
                         "peakDbfs": float(peak[1]) if peak else None,
                         "blackIntervals": len(re.findall(r"black_start:", diagnostics)),
                         "freezeCandidates": len(re.findall(r"freeze_start:", diagnostics)),
+                        "timedCaptionBoundsChecked": timed_hq,
                     }}
 
 

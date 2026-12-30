@@ -61,7 +61,7 @@ export async function marketingRender(db:any, owner:string, body:Record<string,u
   const prior=await findJob();
   if(prior)return describe(prior); // Lost response: return the same existing job, not a second queue entry.
   if(!await online())return fail("HQ rendering disabled or no worker online",503);
-  const {kitId,revision,start,day,duration,hookId,fact,channels,media,rights}=body;
+  const {kitId,revision,start,day,duration,hookId,fact,channels,media,rights,production}=body;
   if(typeof kitId!=="string"||!UUID.test(kitId)||typeof revision!=="string"||typeof start!=="string"||!validDate(start)||typeof day!=="number"||!Number.isInteger(day)||day<1||day>30||![30,60].includes(duration as number)||!["question","relatable","curiosity"].includes(hookId as string)||typeof fact!=="string"||!Array.isArray(channels)||!channels.length||channels.some(c=>!CHANNELS.includes(c as Channel))||!Array.isArray(media)||rights!==true)return fail("Invalid creative inputs");
   const {data:kit,error:kitError}=await db.from("brand_kits").select("metadata,updated_at").eq("id",kitId).eq("user_id",owner).maybeSingle();
   if(kitError||!kit)return fail("Owned brand kit not found",404);
@@ -72,7 +72,7 @@ export async function marketingRender(db:any, owner:string, body:Record<string,u
   try {
     const item=buildCalendar(profile,start,channels as Channel[])[day-1];
     plan=buildCreative({profile,item,kitId,revision,duration:duration as Duration,hookId:hookId as Hook["id"],fact});
-    manifest=proRenderManifest.parse(renderManifest(owner,projectId,plan,media as RenderMedia[],true));
+    manifest=proRenderManifest.parse(renderManifest(owner,projectId,plan,media as RenderMedia[],true,production));
   } catch(e){return fail(e instanceof Error?e.message:"Invalid render manifest");}
   // Confirm exact write-once objects exist with declared media type and byte count.
   const prefix=owner+"/hq-marketing/"+projectId;

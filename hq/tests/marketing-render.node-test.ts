@@ -37,3 +37,44 @@ test("wrap keeps content and caps lines; rejects excessively long overlays",()=>
  assert.ok(wrapOverlay(txt).split("\n").every(l=>Array.from(l).length<=28));
  assert.throws(()=>wrapOverlay("x".repeat(29)));assert.throws(()=>wrapOverlay("word ".repeat(30)));
 });
+
+import { draftSrt } from "../src/creative-orchestration.ts";
+import { DEFAULT_PRODUCTION, parseReviewedSrt } from "../src/marketing-production.ts";
+test("gentle motion applies only to allowed illustrative stills; no demo manipulation",()=>{
+ const mixed=media.map(m=>m.role==="problem"?{...m,mime:"video/mp4"}:m);
+ const r=renderManifest(owner,project,plan,mixed,true,{...DEFAULT_PRODUCTION,motion:"gentle"});
+ assert.equal(r.scenes[0].movement,"push");assert.equal(r.scenes[1].movement,"static");assert.equal(r.scenes[3].movement,"static");assert.equal(r.scenes[4].movement,"pull");
+ assert.ok(r.scenes.every(s=>s.entrance==="cut"&&s.nativeGain===0));
+});
+test("music requires explicit rights and uses low gain, loop, fade and ducking",()=>{
+ const withMusic:RenderMedia[]=[...media,{role:"music",mime:"audio/wav",size:100},{role:"narration",mime:"audio/mpeg",size:100}];
+ assert.throws(()=>renderManifest(owner,project,plan,withMusic,true));
+ const r=renderManifest(owner,project,plan,withMusic,true,{...DEFAULT_PRODUCTION,musicRights:true});
+ assert.equal(r.audio.length,2);assert.equal(r.audio[1].gain,.14);assert.equal(r.audio[1].loop,true);assert.equal(r.audio[1].fadeFrames,30);assert.equal(r.duckMusic,true);
+ assert.ok(isMarketingManifest(r,owner,project));
+ assert.equal(mediaValid({role:"music",mime:"video/mp4",size:100}),false);
+});
+test("timed caption cues split across source scenes while preserving total frames",()=>{
+ const srt=draftSrt(plan).replace("00:00:03,000","00:00:02,500");
+ const mixed:RenderMedia[]=[...media.map(m=>m.role==="hook"?{...m,mime:"video/mp4"}:m),{role:"narration",mime:"audio/wav",size:100}];
+ const r=renderManifest(owner,project,plan,mixed,true,{...DEFAULT_PRODUCTION,captions:"timed",srt});
+ assert.equal(r.scenes.reduce((sum,s)=>sum+s.frames,0),900);
+ assert.equal(r.scenes[0].frames,75);assert.equal(r.scenes[1].frames,15);assert.equal(r.scenes[1].trimFrame,75);assert.equal(r.scenes[1].overlay,undefined);
+ assert.ok(r.scenes.every(s=>s.movement==="static"));
+ assert.ok(isMarketingManifest(r,owner,project));
+ assert.equal(isMarketingManifest({...r,scenes:r.scenes.filter(s=>!s.sceneId.startsWith("demo"))},owner,project),false);
+});
+test("SRT rejects overlap, foreign text, markup, timing conflict, absent narration",()=>{
+ const srt=draftSrt(plan),settings={...DEFAULT_PRODUCTION,captions:"timed" as const,srt};
+ assert.equal(parseReviewedSrt(srt,plan).length,6);
+ assert.throws(()=>parseReviewedSrt(srt.replace("00:00:03,000 -->","00:00:02,000 -->"),plan));
+ assert.throws(()=>parseReviewedSrt(srt.replace(plan.selectedHook.text,"Fake claim"),plan));
+ assert.throws(()=>parseReviewedSrt(srt.replace(plan.selectedHook.text,"<b>"+plan.selectedHook.text+"</b>"),plan));
+ assert.throws(()=>renderManifest(owner,project,plan,media,true,settings));
+ assert.throws(()=>renderManifest(owner,project,plan,[...media,{role:"narration",mime:"audio/mpeg",size:100}],true,{...settings,motion:"gentle"}));
+ assert.throws(()=>renderManifest(owner,project,plan,media,true,{...DEFAULT_PRODUCTION,arbitrary:"yes"}));
+});
+test("CTA branding is derived from product identity; unknown settings blocked",()=>{
+ const r=renderManifest(owner,project,plan,media,true,{...DEFAULT_PRODUCTION,brandEndCard:true});
+ assert.ok(r.scenes[5].overlay?.includes("Shubhodayam"));assert.ok(r.scenes[5].overlay?.includes(plan.cta));
+});
