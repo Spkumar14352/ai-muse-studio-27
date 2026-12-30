@@ -24,3 +24,7 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## Marketing automation — M2 checkpoint
 - HQ campaign intelligence: saved owner-scoped research evidence, separate AI suggestions/manual observations, bilingual 30-day draft calendar, exact INR manual cost estimate, JSON export. No new provider/credits/schema or publishing action. See [M2](../../docs/MARKETING_AUTOMATION_M2.md).
 - Native Node fixture suite: 13/13 passed (6 M2 + 7 M1); full builds and staging authorization remain pending. M1 preview checks both successful at start of M2. Review before merge or deploy.
+
+## Marketing automation — M3 checkpoint
+- HQ creative studio: 30/60-second product-specific bilingual draft hooks, exact selected fact and CTA, six-scene storyboard, local owned-media preview/manifest, draft QA, SRT and JSON promo-scene handoff. No paid AI calls, rendering or publishing. See [M3](../../docs/MARKETING_AUTOMATION_M3.md).
+- Native Node fixture tests: 19/19 passed (6 M3 + 13 regressions). M2 preview checks both successful at M3 start; M3 full build and staging acceptance pending.
