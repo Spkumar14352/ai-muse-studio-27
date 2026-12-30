@@ -64,10 +64,11 @@ export const startOAuth = createServerFn({ method: "POST" })
     const origin = requestOrigin();
     const redirectUri = callbackUrl(origin, data.platform);
 
-    await supabaseAdmin.from("oauth_states").insert({
+    const { error: stateError } = await supabaseAdmin.from("oauth_states").insert({
       state, user_id: context.userId, platform: data.platform,
       redirect_to: `${origin}/${isDm ? "auto-dm" : "connections"}`, purpose: data.purpose,
     } as never);
+    if (stateError) throw new Error("Could not start authorization. Try again.");
 
     const spec = PROVIDERS[providerId];
     let scopes = spec.scopes[data.platform];
@@ -120,3 +121,4 @@ export const getAccountLimits = createServerFn({ method: "GET" })
     const max = await maxAccountsPerPlatform(context.userId);
     return { max: Number.isFinite(max) ? max : null };
   });
+

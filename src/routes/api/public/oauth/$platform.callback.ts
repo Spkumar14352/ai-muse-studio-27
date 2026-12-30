@@ -1,7 +1,7 @@
 // OAuth callback: verify state, exchange code, fetch profile,
 // encrypt tokens, upsert platform_connections, redirect to /connections.
 import { createFileRoute } from "@tanstack/react-router";
-import { PROVIDERS, PLATFORM_TO_PROVIDER, callbackUrl, fetchProfile, exchangeCode, exchangeMetaLongLivedToken, type PlatformId } from "@/lib/oauth-providers.server";
+import { PLATFORM_TO_PROVIDER, callbackUrl, fetchProfile, exchangeCode, exchangeMetaLongLivedToken, type PlatformId } from "@/lib/oauth-providers.server";
 
 export const Route = createFileRoute("/api/public/oauth/$platform/callback")({
   server: {
@@ -26,22 +26,17 @@ export const Route = createFileRoute("/api/public/oauth/$platform/callback")({
         const back = (msg: string, ok = false) =>
           Response.redirect(`${origin}/${page}?${ok ? "ok" : "err"}=${encodeURIComponent(`${platform}:${msg}`)}`, 302);
 
-        if (errorParam) {
-          if (state) {
-            const { data: s } = await supabaseAdmin.from("oauth_states").select("*").eq("state", state).maybeSingle();
-            if ((s as { purpose?: string } | null)?.purpose === "dm") page = "auto-dm";
-            if (s) await supabaseAdmin.from("oauth_states").delete().eq("state", state);
-          }
-          return back(errorParam);
-        }
-        if (!code || !state) return back("Missing code or state");
-
+        if (!state || !/^[A-Za-z0-9_-]{32,128}$/.test(state)) return back("Invalid or expired state");
+        // Atomically consume a matching, recent state. A replay cannot exchange another code.
         const { data: stateRow, error: stateErr } = await supabaseAdmin
-          .from("oauth_states").select("*").eq("state", state).maybeSingle();
+          .from("oauth_states").delete().eq("state", state).eq("platform", platform)
+          .gte("created_at", new Date(Date.now() - 10 * 60 * 1000).toISOString()).select("*").maybeSingle();
         if (stateErr || !stateRow) return back("Invalid or expired state");
         if ((stateRow as { purpose?: string }).purpose === "dm") page = "auto-dm";
-        if (stateRow.platform !== platform) return back("State/platform mismatch");
-        await supabaseAdmin.from("oauth_states").delete().eq("state", state);
+        // The callback must use the origin recorded at authorization start.
+        if (stateRow.redirect_to !== origin + "/" + page) return back("Authorization origin mismatch");
+        if (errorParam) return back("Authorization cancelled or denied");
+        if (!code || code.length > 8192) return back("Missing or invalid code");
 
         const providerId = PLATFORM_TO_PROVIDER[platform];
         const { data: cfg } = await supabaseAdmin.from("oauth_provider_configs")
@@ -75,12 +70,11 @@ export const Route = createFileRoute("/api/public/oauth/$platform/callback")({
           }
 
           const profile = await fetchProfile(platform, token.access_token);
-          const spec = PROVIDERS[providerId];
           // For Meta, record what was really granted (grants add up across logins),
           // so Auto DM can tell whether messaging permissions are present.
           const granted = providerId === "meta"
             ? await (await import("@/lib/oauth-providers.server")).fetchMetaGrantedScopes(token.access_token)
-            : null;
+            : typeof token.scope === "string" ? token.scope.split(/\s+/).filter(Boolean) : null;
 
           const { cipher: accCipher, iv: accIv } = await encryptSecret(token.access_token);
           const refresh = token.refresh_token
@@ -122,7 +116,7 @@ export const Route = createFileRoute("/api/public/oauth/$platform/callback")({
             account_label: a.label,
             avatar_url: a.avatarUrl ?? null,
             profile_url: a.profileUrl ?? null,
-            scopes: granted ?? spec.scopes[platform],
+            scopes: granted ?? [],
             status: "connected",
             expires_at: expiresAt,
             access_token_encrypted: accCipher,
@@ -131,6 +125,7 @@ export const Route = createFileRoute("/api/public/oauth/$platform/callback")({
             refresh_iv: refresh.iv,
             metadata: {
               kind: a.kind, login_account_id: profile.accountId,
+              scope_source: granted !== null ? "provider-response" : "unknown",
               ...("pageId" in a && a.pageId ? { page_id: a.pageId } : {}),
             },
             last_error: null,
@@ -145,16 +140,17 @@ export const Route = createFileRoute("/api/public/oauth/$platform/callback")({
             }
             const { error: upErr } = await supabaseAdmin.from("platform_connections")
               .upsert(row as never, { onConflict: "user_id,platform,account_id" });
-            if (upErr) return back(upErr.message);
+            if (upErr) return back("Could not save connection");
           }
 
           const names = toSave.map((a) => a.label).join(", ");
           const note = skipped > 0 ? ` (${skipped} more skipped: plan limit is ${max})` : "";
           return Response.redirect(`${origin}/${page}?ok=${encodeURIComponent(`${platform}: ${names}${note}`)}`, 302);
         } catch (e) {
-          return back(e instanceof Error ? e.message : "OAuth failed");
+          return back("Authorization failed. Reconnect or contact the administrator.");
         }
       },
     },
   },
 });
+
