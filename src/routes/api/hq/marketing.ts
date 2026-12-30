@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getUserIdFromRequest } from "@/lib/route-auth.server";
 import { parseProfile, readProfile, mergeProfile, matchingProduct, type Catalog } from "../../../../hq/src/marketing-profile";
 
+import { summarizeReport, type ResearchReport } from "../../../../hq/src/campaign-intelligence";
+
 const DEFAULT_ORIGINS = [
   "https://hq.prodxstore.com",
   "http://localhost:5173",
@@ -53,7 +55,7 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const raw = await request.text();
         if (raw.length > 16000) return fail("Request too large", 413);
         const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
-        if (!body || !["list", "save"].includes(body.action ?? "")) return fail("Unknown action");
+        if (!body || !["list", "save", "research"].includes(body.action ?? "")) return fail("Unknown action");
         const [businesses, products, mappings] = await Promise.all([
           db.from("hq_businesses").select("id,name,status").order("name"),
           db.from("pxs_products").select("id,name").order("name"),
@@ -76,6 +78,21 @@ export const Route = createFileRoute("/api/hq/marketing")({
                 + (Array.isArray(meta?.referenceDocs) ? meta.referenceDocs.length : 0) };
           }) };
           return json(request, { ok: true, ...result });
+        }
+        // Reuse saved research only: no provider calls, no new credits, owner-scoped.
+        if (body.action === "research") {
+          if (typeof body.kitId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.kitId) || typeof body.revision !== "string") return fail("Invalid brand kit");
+          const { data: kit, error: kitError } = await db.from("brand_kits").select("metadata,updated_at").eq("id", body.kitId).eq("user_id", userId).maybeSingle();
+          if (kitError) return fail("Could not load selected kit", 500);
+          if (!kit) return fail("Brand kit not found", 404);
+          if (kit.updated_at !== body.revision) return fail("Brief changed. Reload before planning.", 409);
+          const profile = readProfile(kit.metadata);
+          if (!profile || matchingProduct(profile, catalog)) return fail("Save a valid product brief first");
+          const { data: reports, error: researchError } = await db.from("research_reports")
+            .select("id,topic,created_at,sources,findings").eq("user_id", userId)
+            .order("created_at", { ascending: false }).limit(20);
+          if (researchError) return fail("Could not load saved research reports", 500);
+          return json(request, { ok: true, reports: ((reports ?? []) as unknown[]).map(summarizeReport).filter((r): r is ResearchReport => r !== null) });
         }
         const profile = parseProfile(body.profile);
         if (!profile || typeof body.kitId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.kitId) || typeof body.revision !== "string") return fail("Invalid draft or brand kit");

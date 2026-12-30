@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { PRODUCTS, RELEASES, GOALS, template, parseProfile, matchingProduct, reviewIssues, type Catalog, type Profile, type ProductKey } from "./marketing-profile";
+
+import { CampaignIntelligence } from "./CampaignIntelligence";
+import type { ResearchReport } from "./campaign-intelligence";
 
 const API = ((import.meta.env.VITE_CF_API_URL as string | undefined) ?? "https://creatorflowai.prodxstore.com").replace(/\/+$/, "");
 async function api<T>(body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
@@ -32,6 +35,11 @@ export function Marketing() {
     return () => controller.abort();
   }, [reload]);
   const kit = catalog?.kits.find(k => k.id === kitId);
+  const revision = kit?.updated_at;
+  const loadReports = useCallback(async (signal: AbortSignal) => {
+    const result = await api<{ reports: ResearchReport[] }>({ action: "research", kitId, revision }, signal);
+    return result.reports;
+  }, [kitId, revision]);
   const selectKit = (id: string) => {
     setKitId(id); setNotice(""); setError("");
     setDraft(catalog?.kits.find(k => k.id === id)?.profile ?? template("creatorflow"));
@@ -53,7 +61,7 @@ export function Marketing() {
   const field = { display: "grid", gap: 5 };
   return <main className="grid">
     <section className="card">
-      <header><div><h2>Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. No generation or publishing in this phase.</p></div>
+      <header><div><h2>Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. Plan campaigns without generation or publishing.</p></div>
         <button disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved draft changes?")) setReload(n => n + 1); }}>Reload</button></header>
       {error && <p role="alert" className="alert">{error}</p>}
       {!catalog && !error && <p className="muted">Loading products and brand kits…</p>}
@@ -118,6 +126,9 @@ export function Marketing() {
         {dirty && <p className="muted small">Save changes before review.</p>}
         <p className="muted small">This is a draft checklist, not approval to publish. Verify the facts, media and destination independently.</p>
       </section>
+      {kit.profile && !dirty && !issues.length
+        ? <CampaignIntelligence key={kit.id + ":" + kit.updated_at} profile={kit.profile} kitId={kit.id} revision={kit.updated_at} loadReports={loadReports} />
+        : <section className="card"><h2>Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
     </>}
   </main>;
 }
