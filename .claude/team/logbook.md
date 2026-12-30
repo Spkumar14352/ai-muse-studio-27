@@ -15,3 +15,8 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## Marketing automation — M0 checkpoint
 - Added [Marketing automation M0 readiness and delivery plan](../../docs/MARKETING_AUTOMATION_M0.md) on `docs/marketing-automation-m0`.
 - Source review identifies reusable creative, content-plan, rendering and publishing modules; multi-product registry, hosted rendering and exact-version approval are pending. Documentation only: no runtime tests, paid generation, publication, schema updates or deployment. Owner review before merge or implementation.
+
+
+## Marketing automation — M1 checkpoint
+- Implemented [M1](../../docs/MARKETING_AUTOMATION_M1.md) on feature/marketing-m1: HQ draft briefs, four product identities, explicit owned kit and registry mapping, authenticated admin API, no paid generation or publication.
+- Seven native Node fixture tests passed; full builds, live/staging authorization and owner acceptance pending. No production changes.
