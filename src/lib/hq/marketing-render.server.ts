@@ -22,7 +22,11 @@ export async function marketingRender(db:any, owner:string, body:Record<string,u
   if(action==="render-availability") return ok({enabled:enabled(),available:await online()});
   const queryJobs=()=>db.from("professional_render_jobs").select("id,project_id,manifest,status,progress,output_path,output_metadata,created_at").eq("user_id",owner);
   type Job = {id:string;project_id:string;manifest:unknown;status:string;progress:number;output_path:string|null;output_metadata:unknown;created_at:string};
-  const safeJob=(j:Job)=>({id:j.id,projectId:j.project_id,status:j.status,progress:j.progress,metadata:j.output_metadata,createdAt:j.created_at});
+  const safeJob=(j:Job)=>{
+    const metadata=j.output_metadata&&typeof j.output_metadata==="object"&&!Array.isArray(j.output_metadata)?{...j.output_metadata as Record<string,unknown>}:j.output_metadata;
+    if(metadata&&typeof metadata==="object"&&!Array.isArray(metadata))delete (metadata as Record<string,unknown>).hq_approval;
+    return {id:j.id,projectId:j.project_id,status:j.status,progress:j.progress,metadata,createdAt:j.created_at};
+  };
   if(action==="render-list"){
     const {data,error}=await queryJobs().order("created_at",{ascending:false}).limit(100);
     if(error)return fail("Could not load render history",503);

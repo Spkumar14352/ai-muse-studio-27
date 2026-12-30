@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { PRODUCTS, RELEASES, GOALS, template, parseProfile, matchingProduct, reviewIssues, type Catalog, type Profile, type ProductKey } from "./marketing-profile";
 
+import { MarketingApproval } from "./MarketingApproval";
 import { MarketingRenderHistory } from "./MarketingRender";
 import { CampaignIntelligence } from "./CampaignIntelligence";
 import type { ResearchReport } from "./campaign-intelligence";
@@ -131,6 +132,7 @@ export function Marketing() {
         ? <CampaignIntelligence key={kit.id + ":" + kit.updated_at} profile={kit.profile} kitId={kit.id} revision={kit.updated_at} loadReports={loadReports} />
         : <section className="card"><h2>Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
     </>}
+    <MarketingApproval />
     <MarketingRenderHistory />
   </main>;
 }
