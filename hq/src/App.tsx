@@ -7,6 +7,7 @@ import { LeadsCard } from "./Leads";
 import { Store } from "./Store";
 import { Portfolio, fetchPortfolio, istToday } from "./Portfolio";
 import { Reports } from "./Reports";
+import { Marketing } from "./Marketing";
 import { ConfirmHost } from "./confirm";
 import { ago } from "./format";
 
@@ -116,6 +117,7 @@ function Authed({ session }: { session: Session }) {
             <button className={section === "store" ? "on" : ""} aria-pressed={section === "store"} onClick={() => go("store")}>Store</button>
             <button className={section === "portfolio" ? "on" : ""} aria-pressed={section === "portfolio"} onClick={() => go("portfolio")}>Portfolio</button>
             <button className={section === "reports" ? "on" : ""} aria-pressed={section === "reports"} onClick={() => go("reports")}>Reports</button>
+            <button className={section === "marketing" ? "on" : ""} aria-pressed={section === "marketing"} onClick={() => go("marketing")}>Marketing</button>
           </div>
         </div>
         <div className="controls">
@@ -138,16 +140,17 @@ function Authed({ session }: { session: Session }) {
       {section === "store" && <Store days={days} />}
       {section === "portfolio" && <Portfolio />}
       {section === "reports" && <Reports />}
+      {section === "marketing" && m && !error && <Marketing key={session.user.id} />}
       <ConfirmHost />
       <footer className="muted small">Live from the ProdXStore database · refreshes every 5 minutes · times in IST</footer>
     </div>
   );
 }
 
-type Section = "creatorflow" | "store" | "portfolio" | "reports";
+type Section = "creatorflow" | "store" | "portfolio" | "reports" | "marketing";
 function sectionFromPath(): Section {
   const p = location.pathname;
-  return p.startsWith("/store") ? "store" : p.startsWith("/portfolio") ? "portfolio" : p.startsWith("/reports") ? "reports" : "creatorflow";
+  return p.startsWith("/store") ? "store" : p.startsWith("/portfolio") ? "portfolio" : p.startsWith("/reports") ? "reports" : p.startsWith("/marketing") ? "marketing" : "creatorflow";
 }
 type Strip = Record<"today" | "range" | "month", Awaited<ReturnType<typeof fetchPortfolio>>>;
 const inr = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);

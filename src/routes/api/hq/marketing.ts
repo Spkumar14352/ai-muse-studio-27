@@ -1,0 +1,101 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { getUserIdFromRequest } from "@/lib/route-auth.server";
+import { parseProfile, readProfile, mergeProfile, matchingProduct, type Catalog } from "../../../../hq/src/marketing-profile";
+
+const DEFAULT_ORIGINS = [
+  "https://hq.prodxstore.com",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+
+function allowedOrigin(request: Request): string | null {
+  const origin = request.headers.get("origin");
+  if (!origin) return null;
+  const extra = (process.env.HQ_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return [...DEFAULT_ORIGINS, ...extra].includes(origin) ? origin : null;
+}
+
+function json(request: Request, body: unknown, status = 200): Response {
+  const origin = allowedOrigin(request);
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      ...(origin ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {}),
+    },
+  });
+}
+
+
+export const Route = createFileRoute("/api/hq/marketing")({
+  server: { handlers: {
+    OPTIONS: async ({ request }) => {
+      const origin = allowedOrigin(request);
+      return new Response(null, { status: origin ? 204 : 403, headers: origin ? {
+        "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "authorization, content-type", Vary: "Origin",
+      } : {} });
+    },
+    POST: async ({ request }) => {
+      const fail = (error: string, status = 400) => json(request, { ok: false, error }, status);
+      if (request.headers.has("origin") && !allowedOrigin(request)) return fail("Origin not allowed", 403);
+      try {
+        const userId = await getUserIdFromRequest(request);
+        if (!userId) return fail("Unauthorized", 401);
+        const core = await import("@/lib/agents/core.server");
+        const db = await core.admin();
+        const { data: isAdmin, error: roleError } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
+        if (roleError || isAdmin !== true) return fail("Forbidden", 403);
+        const raw = await request.text();
+        if (raw.length > 16000) return fail("Request too large", 413);
+        const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
+        if (!body || !["list", "save"].includes(body.action ?? "")) return fail("Unknown action");
+        const [businesses, products, mappings] = await Promise.all([
+          db.from("hq_businesses").select("id,name,status").order("name"),
+          db.from("pxs_products").select("id,name").order("name"),
+          db.from("hq_product_business").select("product_id,business_id"),
+        ]);
+        if (businesses.error || products.error || mappings.error) return fail("Could not load product registry", 500);
+        const map = new Map<string, string>(((mappings.data ?? []) as { product_id: string; business_id: string }[]).map(row => [row.product_id, row.business_id]));
+        const catalog = {
+          businesses: (businesses.data ?? []) as Catalog["businesses"],
+          products: ((products.data ?? []) as { id: string; name: string }[]).map(row => ({ id: row.id, name: row.name, businessId: map.get(row.id) ?? "prodx-digital" })),
+        };
+        if (body.action === "list") {
+          const kits = await db.from("brand_kits").select("id,name,metadata,updated_at,primary_color,secondary_color").eq("user_id", userId).order("name");
+          if (kits.error) return fail("Could not load brand kits", 500);
+          const result: Catalog = { ...catalog, kits: ((kits.data ?? []) as (Omit<Catalog["kits"][number], "profile" | "referenceCount"> & { metadata: unknown })[]).map(k => {
+            const meta = k.metadata as { referenceImages?: unknown; referenceDocs?: unknown } | null;
+            return { id: k.id, name: k.name || "Unnamed kit", updated_at: k.updated_at, profile: readProfile(k.metadata),
+              primary_color: k.primary_color, secondary_color: k.secondary_color,
+              referenceCount: (Array.isArray(meta?.referenceImages) ? meta.referenceImages.length : 0)
+                + (Array.isArray(meta?.referenceDocs) ? meta.referenceDocs.length : 0) };
+          }) };
+          return json(request, { ok: true, ...result });
+        }
+        const profile = parseProfile(body.profile);
+        if (!profile || typeof body.kitId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.kitId) || typeof body.revision !== "string") return fail("Invalid draft or brand kit");
+        const mapping = matchingProduct(profile, catalog);
+        if (mapping) return fail(mapping);
+        const { data: kit, error: kitError } = await db.from("brand_kits").select("id,metadata,updated_at").eq("user_id", userId).eq("id", body.kitId).maybeSingle();
+        if (kitError) return fail("Could not load selected kit", 500);
+        if (!kit) return fail("Brand kit not found", 404);
+        if (kit.updated_at !== body.revision) return fail("Draft changed. Reload before editing.", 409);
+        const previous = readProfile(kit.metadata);
+        if (previous && previous.productKey !== profile.productKey) return fail("This kit belongs to another product; use a dedicated kit.", 409);
+        const { data: saved, error: saveError } = await db.from("brand_kits")
+          .update({ metadata: mergeProfile(kit.metadata, profile) } as never)
+          .eq("id", kit.id).eq("user_id", userId).eq("updated_at", kit.updated_at).select("id,updated_at").maybeSingle();
+        if (saveError) return fail("Could not save draft", 500);
+        if (!saved) return fail("Draft changed. Reload before editing.", 409);
+        return json(request, { ok: true, revision: saved.updated_at, profile });
+      } catch (e) {
+        return e instanceof SyntaxError ? fail("Invalid JSON") : fail("Marketing request failed", 500);
+      }
+    },
+  } },
+});
