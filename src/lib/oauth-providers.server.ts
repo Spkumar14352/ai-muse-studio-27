@@ -110,6 +110,7 @@ export async function exchangeCode(args: {
     return {
       access_token: p.get("access_token") ?? "",
       refresh_token: p.get("refresh_token") ?? undefined,
+      scope: p.get("scope") ?? undefined,
       expires_in: p.get("expires_in") ? Number(p.get("expires_in")) : undefined,
     };
   }
@@ -175,8 +176,9 @@ export async function fetchProfile(platform: PlatformId, accessToken: string): P
     };
   }
   // Facebook / Instagram — list Pages, then optional IG business account per Page.
+  const fields = platform === "facebook" ? "id,name,picture" : "id,name,picture,instagram_business_account{id,username,name,profile_picture_url}";
   const pagesRes = await fetch(
-    `${GRAPH}/me/accounts?fields=id,name,access_token,picture,instagram_business_account{id,username,name,profile_picture_url}`,
+    `${GRAPH}/me/accounts?${new URLSearchParams({ fields, limit: "100" })}`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
   const pagesJ = await pagesRes.json();
@@ -227,3 +229,4 @@ export async function fetchMetaGrantedScopes(accessToken: string): Promise<strin
     return null;
   }
 }
+

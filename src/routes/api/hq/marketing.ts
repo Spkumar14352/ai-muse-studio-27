@@ -55,7 +55,12 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const raw = await request.text();
         if (raw.length > 16000) return fail("Request too large", 413);
         const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
-        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke"].includes(body.action ?? "")) return fail("Unknown action");
+        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify"].includes(body.action ?? "")) return fail("Unknown action");
+        if (body.action?.startsWith("social-")) {
+          const { marketingSocial } = await import("@/lib/hq/marketing-social.server");
+          const result = await marketingSocial(db, userId, body as Record<string, unknown>);
+          return json(request, result.body, result.status);
+        }
         const [businesses, products, mappings] = await Promise.all([
           db.from("hq_businesses").select("id,name,status").order("name"),
           db.from("pxs_products").select("id,name").order("name"),
@@ -131,3 +136,4 @@ export const Route = createFileRoute("/api/hq/marketing")({
     },
   } },
 });
+

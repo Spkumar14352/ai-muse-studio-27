@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { PRODUCTS, RELEASES, GOALS, template, parseProfile, matchingProduct, reviewIssues, type Catalog, type Profile, type ProductKey } from "./marketing-profile";
 
+import { MarketingSocial } from "./MarketingSocial";
 import { MarketingApproval } from "./MarketingApproval";
 import { MarketingRenderHistory } from "./MarketingRender";
 import { CampaignIntelligence } from "./CampaignIntelligence";
@@ -133,6 +134,8 @@ export function Marketing() {
         : <section className="card"><h2>Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
     </>}
     <MarketingApproval />
+    <MarketingSocial api={api} />
     <MarketingRenderHistory />
   </main>;
 }
+
