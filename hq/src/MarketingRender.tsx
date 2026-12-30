@@ -85,13 +85,13 @@ export function MarketingRenderHistory(){
     catch(e){setError(e instanceof Error?e.message:"Request failed");}finally{setBusy(false);}
   };
   useEffect(()=>{void load();},[]);
-  return <section className="card"><header><h2>Marketing render history</h2><button disabled={busy||externalBusy} onClick={()=>void load()}>Refresh</button></header>
+  return <section className="card"><header><h2>Marketing render history</h2><button disabled={busy} onClick={()=>void load()}>Refresh</button></header>
     {error&&<p role="alert" className="alert">{error}</p>}
     {!jobs.length&&<p className="muted small">{busy?"Loading…":"No recent owned marketing jobs found."}</p>}
     {jobs.map(j=><div key={j.id} style={{marginBottom:12,overflowWrap:"anywhere"}}><b>{j.status}</b> · {Math.round(j.progress*100)}% · {j.createdAt}<div className="muted small">{j.projectId}</div>
-      <div className="controls"><button disabled={busy||externalBusy} onClick={()=>void control(j.projectId,"render-status")}>Status / output</button>
-      {["queued","preparing_assets","rendering","encoding","validating","uploading"].includes(j.status)&&<button disabled={busy||externalBusy} onClick={()=>{if(window.confirm("Cancel this render job?"))void control(j.projectId,"render-cancel");}}>Cancel</button>}
-      {["failed","cancelled"].includes(j.status)&&<button disabled={busy||externalBusy} onClick={()=>{if(window.confirm("Retry the same saved inputs?"))void control(j.projectId,"render-retry");}}>Retry same job</button>}</div></div>)}
+      <div className="controls"><button disabled={busy} onClick={()=>void control(j.projectId,"render-status")}>Status / output</button>
+      {["queued","preparing_assets","rendering","encoding","validating","uploading"].includes(j.status)&&<button disabled={busy} onClick={()=>{if(window.confirm("Cancel this render job?"))void control(j.projectId,"render-cancel");}}>Cancel</button>}
+      {["failed","cancelled"].includes(j.status)&&<button disabled={busy} onClick={()=>{if(window.confirm("Retry the same saved inputs?"))void control(j.projectId,"render-retry");}}>Retry same job</button>}</div></div>)}
     {detail&&<div><b>{detail.status}</b> · {detail.projectId}{detail.url&&<p><a href={detail.url} target="_blank" rel="noopener noreferrer">Open completed MP4 (short-lived link)</a></p>}
       {detail.metadata!=null&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(detail.metadata,null,2)}</pre>}
       <p className="muted small">Worker metadata is technical evidence, not final human review or publishing approval.</p></div>}
