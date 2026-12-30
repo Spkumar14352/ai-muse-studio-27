@@ -6,6 +6,8 @@ import { template } from "../src/marketing-profile.ts";
 import { buildCalendar } from "../src/campaign-intelligence.ts";
 import { buildCreative, ROLES } from "../src/creative-orchestration.ts";
 import { renderManifest } from "../src/marketing-render.ts";
+import { REQUIRED_SCOPES } from "../../src/lib/hq/social-account-probe.server.ts";
+import { type DryRun } from "../src/marketing-schedule.ts";
 
 const owner="11111111-1111-4111-8111-111111111111",project="22222222-2222-4222-8222-222222222222",jobId="33333333-3333-4333-8333-333333333333",lease="44444444-4444-4444-8444-444444444444",kitId="55555555-5555-4555-8555-555555555555";
 const now=Date.parse("2026-12-30T10:00:00Z");
@@ -61,11 +63,15 @@ function fixture(){
   professional_render_jobs:[job],projects:[{id:project,user_id:owner,metadata:{hqMarketingRender:{version:1,plan,rightsAttested:true,manifest}}}],brand_kits:[{id:kitId,user_id:owner,updated_at:revision,metadata:{hqMarketingProfile:profile}}]
  };
  let storageExists=true;
- const get=(r:Record<string,unknown>,key:string):unknown=>key==="output_metadata->hq_approval"?((r.output_metadata as Record<string,unknown>)?.hq_approval??null):key==="output_metadata->hq_approval->>revision"?String(((r.output_metadata as Record<string,unknown>)?.hq_approval as Review|undefined)?.revision??""):r[key];
+ const get=(r:Record<string,unknown>,key:string):unknown=>{
+  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run)(->>revision)?$/);if(!m)return r[key];
+  const value=(r.output_metadata as Record<string,unknown>)?.[m[1]]??null;
+  return m[2]?String((value as {revision?:number}|null)?.revision??""):value;
+ };
  const db={from(table:string){
    const predicates:Array<(r:Record<string,unknown>)=>boolean>=[];let patch:Record<string,unknown>|null=null;let max=100;
-   const exec=()=>{const found=tables[table].filter(r=>predicates.every(p=>p(r))).slice(0,max);if(patch)found.forEach(r=>Object.assign(r,patch));return found;};
-   const q={select(){return q;},eq(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},is(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},order(){return q;},limit(n:number){max=n;return q;},update(p:Record<string,unknown>){patch=p;return q;},async maybeSingle(){return {data:exec()[0]??null,error:null};},then(resolve:(v:unknown)=>unknown){return Promise.resolve({data:exec(),error:null}).then(resolve);}};
+   const exec=()=>{const found=(tables[table]??[]).filter(r=>predicates.every(p=>p(r))).slice(0,max);if(patch)found.forEach(r=>Object.assign(r,patch));return structuredClone(found);};
+   const q={select(){return q;},eq(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},is(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},in(k:string,v:unknown[]){predicates.push(r=>v.includes(get(r,k)));return q;},order(){return q;},limit(n:number){max=n;return q;},update(p:Record<string,unknown>){patch=p;return q;},async maybeSingle(){return {data:exec()[0]??null,error:null};},then(resolve:(v:unknown)=>unknown){return Promise.resolve({data:exec(),error:null}).then(resolve);}};
    return q;
   },storage:{from(){return {async list(){return {data:storageExists?[{name:lease+".mp4",metadata:{size:1024,mimetype:"video/mp4"}}]:[],error:null};},async createSignedUrl(){return {data:{signedUrl:"https://example.com/fixture.mp4"}};}};}}};
  const catalog={businesses:[{id:"b",name:"Fixture",status:"active"}],products:[]};
@@ -92,3 +98,95 @@ test("server refuses missing output and modified source plan",async()=>{
  const g=fixture();const metadata=g.tables.projects[0].metadata as {hqMarketingRender:{plan:{caption:string}}};metadata.hqMarketingRender.plan.caption="Modified";
  assert.equal((await g.call({action:"approval-submit",jobId,expectedRevision:0,packet:{...packet,scheduledAt:null}})).status,409);
 });
+
+const destinationId="66666666-6666-4666-8666-666666666666";
+const otherDestination="77777777-7777-4777-8777-777777777777";
+const setupSchedule=(f:ReturnType<typeof fixture>)=>{
+ f.tables.platform_connections=[
+  {id:destinationId,user_id:owner,platform:"youtube",account_id:"fixture-channel",account_label:"Fixture YouTube",status:"connected",expires_at:null,scopes:REQUIRED_SCOPES.youtube,metadata:{scope_source:"provider-response"}},
+  {id:otherDestination,user_id:project,platform:"youtube",account_id:"other-channel",status:"connected",expires_at:null,scopes:REQUIRED_SCOPES.youtube,metadata:{scope_source:"provider-response"}},
+ ];
+ f.tables.oauth_provider_configs=[{provider:"google",enabled:true,client_id:"fixture-client",client_secret_encrypted:"fixture-cipher",client_secret_iv:"fixture-iv"}];
+};
+const approveFixture=async(f:ReturnType<typeof fixture>,scheduledAt:string|null=null)=>{
+ assert.equal((await f.call({action:"approval-submit",jobId,expectedRevision:0,packet:{...packet,scheduledAt}})).status,200);
+ assert.equal((await f.call({action:"approval-approve",jobId,expectedRevision:1,checks})).status,200);
+};
+const queueRequest={action:"schedule-create",jobId,expectedReviewRevision:2,expectedScheduleRevision:0,destinations:{youtube_shorts:destinationId}};
+const runRequest={action:"schedule-run",jobId,expectedReviewRevision:2,expectedScheduleRevision:1};
+const withTestKey=async(fn:()=>Promise<void>)=>{
+ const saved=process.env.OAUTH_TOKEN_ENCRYPTION_KEY;process.env.OAUTH_TOKEN_ENCRYPTION_KEY="fixture-test-key-not-real-0000000000";
+ try{await fn();}finally{if(saved===undefined)delete process.env.OAUTH_TOKEN_ENCRYPTION_KEY;else process.env.OAUTH_TOKEN_ENCRYPTION_KEY=saved;}
+};
+test("M5C dry-run requires approval, owner-matched account and exact approved platforms; list exposes no credential",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);
+ assert.equal((await f.call(queueRequest)).status,409);
+ await approveFixture(f);
+ const opts=await f.call({action:"schedule-options"});
+ assert.equal((opts.body.accounts as unknown[]).length,1);
+ assert.ok(!JSON.stringify(opts).includes("fixture-cipher"));
+ assert.equal((await f.call({...queueRequest,destinations:{youtube_shorts:otherDestination}})).status,409);
+ assert.equal((await f.call({...queueRequest,destinations:{facebook_reels:destinationId}})).status,409);
+ assert.equal((await f.call(queueRequest,project)).status,404);
+ assert.equal((await f.call(queueRequest)).status,200);
+ const list=await f.call({action:"schedule-list"});
+ assert.equal((list.body.items as unknown[]).length,1);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).mode,"dry-run");
+ assert.deepEqual((f.job.output_metadata.hq_approval as Review).packet,{...packet,scheduledAt:null});
+}));
+test("M5C duplicate requests and concurrent runs cannot produce multiple simulation successes",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);
+ const queued=await Promise.all([f.call(queueRequest),f.call(queueRequest)]);
+ assert.deepEqual(queued.map(r=>r.status).sort(),[200,409]);
+ assert.equal((await f.call({...queueRequest,expectedScheduleRevision:1})).status,409);
+ const ran=await Promise.all([f.call(runRequest),f.call(runRequest)]);
+ assert.deepEqual(ran.map(r=>r.status).sort(),[200,409]);
+ const record=f.job.output_metadata.hq_dry_run as DryRun;
+ assert.equal(record.status,"simulated");assert.equal(record.attempts,1);
+ assert.equal((await f.call({...runRequest,expectedScheduleRevision:2})).status,409);
+ assert.equal(f.job.output_metadata.width,1080);
+}));
+test("M5C future schedule cannot run early, and cancel is final",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);const due=new Date(Date.now()+3600000).toISOString();await approveFixture(f,due);
+ assert.equal((await f.call(queueRequest)).status,200);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).dueAt,due);
+ assert.equal((await f.call(runRequest)).status,409);
+ assert.equal((await f.call({...runRequest,action:"schedule-cancel"})).status,200);
+ assert.equal((await f.call({...runRequest,expectedScheduleRevision:2})).status,409);
+}));
+test("M5C revoked approval invalidates dry-run; concurrent writes preserve both journals",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);
+ assert.equal((await f.call(queueRequest)).status,200);
+ const results=await Promise.all([f.call(runRequest),f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Release changed"})]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+ // If simulation won the race, the revocation is allowed after reloading.
+ if((f.job.output_metadata.hq_approval as Review).status==="approved")assert.equal((await f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Release changed"})).status,200);
+ const record=f.job.output_metadata.hq_dry_run as DryRun;
+ assert.equal((await f.call({...runRequest,expectedReviewRevision:3,expectedScheduleRevision:record.revision})).status,409);
+ const listed=(await f.call({action:"schedule-list"})).body.items as {stale:boolean}[];
+ assert.equal(listed[0].stale,true);
+}));
+test("M5C changed account ID blocks run; explicit retry succeeds only after restoring exact account",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);assert.equal((await f.call(queueRequest)).status,200);
+ f.tables.platform_connections[0].account_id="changed-channel";
+ assert.equal((await f.call(runRequest)).status,200);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).status,"blocked");
+ f.tables.platform_connections[0].account_id="fixture-channel";
+ assert.equal((await f.call({...runRequest,expectedScheduleRevision:2})).status,200);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).status,"simulated");
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).attempts,2);
+}));
+test("M5C missing exact media, stale source, or missing recorded grants blocks simulation",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);assert.equal((await f.call(queueRequest)).status,200);
+ f.removeStorage();
+ assert.equal((await f.call(runRequest)).status,200);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).status,"blocked");
+ const g=fixture();setupSchedule(g);await approveFixture(g);
+ g.tables.platform_connections[0].scopes=[];
+ assert.equal((await g.call(queueRequest)).status,409);
+ g.tables.platform_connections[0].scopes=REQUIRED_SCOPES.youtube;
+ assert.equal((await g.call(queueRequest)).status,200);
+ g.tables.brand_kits[0].updated_at="changed";
+ assert.equal((await g.call(runRequest)).status,200);
+ assert.equal((g.job.output_metadata.hq_dry_run as DryRun).status,"blocked");
+}));
