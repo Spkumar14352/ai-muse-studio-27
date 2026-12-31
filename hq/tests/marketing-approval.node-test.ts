@@ -68,7 +68,7 @@ function fixture(){
  };
  let storageExists=true;
  const get=(r:Record<string,unknown>,key:string):unknown=>{
-  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run|hq_performance)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
+  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run|hq_performance|hq_publication)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
   const value=(r.output_metadata as Record<string,unknown>)?.[m[1]]??null;
   return m[2]?String((value as Record<string,unknown>|null)?.[m[2]]??""):value;
  };
@@ -405,4 +405,24 @@ test("M9 mismatched history, exhausted attempts and future time are not success"
  assert.match((await acceptance(f)).nextStep,/fresh render/);
  record.attempts=1;record.dueAt=new Date(Date.now()+3600000).toISOString();
  assert.equal(checkStatus(await acceptance(f),"simulation"),"pending");
+}));
+
+test("M10 default-off publication status is read-only; direct start and worker fail closed",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);await f.call(queueRequest);await f.call(runRequest);
+ const saved=process.env.HQ_MARKETING_LIVE_PUBLISH_ENABLED;delete process.env.HQ_MARKETING_LIVE_PUBLISH_ENABLED;
+ const before=structuredClone(f.tables);const fetchBefore=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw new Error("network disabled");};
+ try{
+  const status=await f.call({action:"approval-publish-status",jobId});assert.equal(status.status,200);assert.deepEqual(status.body.enabled,[]);assert.equal(status.body.publication,null);
+  assert.equal((await f.call({action:"approval-publish-start",jobId,channel:"youtube_shorts",confirm:true})).status,503);
+  assert.equal(calls,0);assert.deepEqual(f.tables,before);
+ }finally{globalThis.fetch=fetchBefore;if(saved!==undefined)process.env.HQ_MARKETING_LIVE_PUBLISH_ENABLED=saved;}
+}));
+test("M10 in-flight claim blocks approval overwrite; prior attempt remains after review changes",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);await f.call(queueRequest);await f.call(runRequest);
+ const entry={channel:"youtube_shorts",connectionId:destinationId,accountId:"fixture-channel",approvalRevision:2,scheduleRevision:2,options:{visibility:"private",madeForKids:false,synthetic:false,shareToFeed:false},state:"in_flight",startedAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+ f.job.output_metadata.hq_publication={version:1,revision:1,entries:[entry]};
+ assert.equal((await f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Revoke"})).status,409);
+ f.job.output_metadata.hq_publication={version:1,revision:2,entries:[{...entry,state:"uncertain"}]};
+ assert.equal((await f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Revoke"})).status,200);
+ assert.equal((f.job.output_metadata.hq_publication as {revision:number}).revision,2);
 }));
