@@ -81,6 +81,7 @@ import { Route as ApiHqReportsRouteImport } from './routes/api/hq/reports'
 import { Route as AuthenticatedLinkedinPostsIdEditRouteImport } from './routes/_authenticated/linkedin-posts.$id.edit'
 import { Route as ApiPublicHooksAgentsSchedulerRouteImport } from './routes/api/public/hooks/agents-scheduler'
 import { Route as ApiPublicHooksAutoDmRouteImport } from './routes/api/public/hooks/auto-dm'
+import { Route as ApiPublicHooksHqDryRunRouteImport } from './routes/api/public/hooks/hq-dry-run'
 import { Route as ApiPublicHooksPublishScheduledRouteImport } from './routes/api/public/hooks/publish-scheduled'
 import { Route as ApiPublicTelegramWebhookRouteImport } from './routes/api/public/telegram/webhook'
 import { Route as ApiPublicWebhooksMetaRouteImport } from './routes/api/public/webhooks/meta'
@@ -471,6 +472,11 @@ const ApiPublicHooksAutoDmRoute = ApiPublicHooksAutoDmRouteImport.update({
   path: '/api/public/hooks/auto-dm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicHooksHqDryRunRoute = ApiPublicHooksHqDryRunRouteImport.update({
+  id: '/api/public/hooks/hq-dry-run',
+  path: '/api/public/hooks/hq-dry-run',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksPublishScheduledRoute =
   ApiPublicHooksPublishScheduledRouteImport.update({
     id: '/api/public/hooks/publish-scheduled',
@@ -573,6 +579,7 @@ export interface FileRoutesByFullPath {
   '/linkedin-posts/$id/edit': typeof AuthenticatedLinkedinPostsIdEditRoute
   '/api/public/hooks/agents-scheduler': typeof ApiPublicHooksAgentsSchedulerRoute
   '/api/public/hooks/auto-dm': typeof ApiPublicHooksAutoDmRoute
+  '/api/public/hooks/hq-dry-run': typeof ApiPublicHooksHqDryRunRoute
   '/api/public/hooks/publish-scheduled': typeof ApiPublicHooksPublishScheduledRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/webhooks/meta': typeof ApiPublicWebhooksMetaRoute
@@ -649,6 +656,7 @@ export interface FileRoutesByTo {
   '/linkedin-posts/$id/edit': typeof AuthenticatedLinkedinPostsIdEditRoute
   '/api/public/hooks/agents-scheduler': typeof ApiPublicHooksAgentsSchedulerRoute
   '/api/public/hooks/auto-dm': typeof ApiPublicHooksAutoDmRoute
+  '/api/public/hooks/hq-dry-run': typeof ApiPublicHooksHqDryRunRoute
   '/api/public/hooks/publish-scheduled': typeof ApiPublicHooksPublishScheduledRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/webhooks/meta': typeof ApiPublicWebhooksMetaRoute
@@ -729,6 +737,7 @@ export interface FileRoutesById {
   '/_authenticated/linkedin-posts/$id/edit': typeof AuthenticatedLinkedinPostsIdEditRoute
   '/api/public/hooks/agents-scheduler': typeof ApiPublicHooksAgentsSchedulerRoute
   '/api/public/hooks/auto-dm': typeof ApiPublicHooksAutoDmRoute
+  '/api/public/hooks/hq-dry-run': typeof ApiPublicHooksHqDryRunRoute
   '/api/public/hooks/publish-scheduled': typeof ApiPublicHooksPublishScheduledRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/webhooks/meta': typeof ApiPublicWebhooksMetaRoute
@@ -809,6 +818,7 @@ export interface FileRouteTypes {
     | '/linkedin-posts/$id/edit'
     | '/api/public/hooks/agents-scheduler'
     | '/api/public/hooks/auto-dm'
+    | '/api/public/hooks/hq-dry-run'
     | '/api/public/hooks/publish-scheduled'
     | '/api/public/telegram/webhook'
     | '/api/public/webhooks/meta'
@@ -885,6 +895,7 @@ export interface FileRouteTypes {
     | '/linkedin-posts/$id/edit'
     | '/api/public/hooks/agents-scheduler'
     | '/api/public/hooks/auto-dm'
+    | '/api/public/hooks/hq-dry-run'
     | '/api/public/hooks/publish-scheduled'
     | '/api/public/telegram/webhook'
     | '/api/public/webhooks/meta'
@@ -964,6 +975,7 @@ export interface FileRouteTypes {
     | '/_authenticated/linkedin-posts/$id/edit'
     | '/api/public/hooks/agents-scheduler'
     | '/api/public/hooks/auto-dm'
+    | '/api/public/hooks/hq-dry-run'
     | '/api/public/hooks/publish-scheduled'
     | '/api/public/telegram/webhook'
     | '/api/public/webhooks/meta'
@@ -994,6 +1006,7 @@ export interface RootRouteChildren {
   ApiHqReportsRoute: typeof ApiHqReportsRoute
   ApiPublicHooksAgentsSchedulerRoute: typeof ApiPublicHooksAgentsSchedulerRoute
   ApiPublicHooksAutoDmRoute: typeof ApiPublicHooksAutoDmRoute
+  ApiPublicHooksHqDryRunRoute: typeof ApiPublicHooksHqDryRunRoute
   ApiPublicHooksPublishScheduledRoute: typeof ApiPublicHooksPublishScheduledRoute
   ApiPublicTelegramWebhookRoute: typeof ApiPublicTelegramWebhookRoute
   ApiPublicWebhooksMetaRoute: typeof ApiPublicWebhooksMetaRoute
@@ -1507,6 +1520,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksAutoDmRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/hq-dry-run': {
+      id: '/api/public/hooks/hq-dry-run'
+      path: '/api/public/hooks/hq-dry-run'
+      fullPath: '/api/public/hooks/hq-dry-run'
+      preLoaderRoute: typeof ApiPublicHooksHqDryRunRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/publish-scheduled': {
       id: '/api/public/hooks/publish-scheduled'
       path: '/api/public/hooks/publish-scheduled'
@@ -1712,6 +1732,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiHqReportsRoute: ApiHqReportsRoute,
   ApiPublicHooksAgentsSchedulerRoute: ApiPublicHooksAgentsSchedulerRoute,
   ApiPublicHooksAutoDmRoute: ApiPublicHooksAutoDmRoute,
+  ApiPublicHooksHqDryRunRoute: ApiPublicHooksHqDryRunRoute,
   ApiPublicHooksPublishScheduledRoute: ApiPublicHooksPublishScheduledRoute,
   ApiPublicTelegramWebhookRoute: ApiPublicTelegramWebhookRoute,
   ApiPublicWebhooksMetaRoute: ApiPublicWebhooksMetaRoute,

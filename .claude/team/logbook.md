@@ -40,3 +40,7 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## HQ premium redesign (2026-12-31)
 - UI only, `hq/`: sidebar + phone bottom bar, Ctrl/⌘ K menu, ranked "Needs you" queue, Overview/Customers/System health views, Marketing split into steps, midnight blue dark and light themes, Store reloads with the refresh button. New free dependency: `@fontsource-variable/geist` (font). No database, credit, payment, auth or server changes.
 - Evidence: hq build passes, 104/104 hq node tests (3 new), pages checked at desktop/tablet/phone widths with sample data. Pending: owner check with live data, code review.
+
+## Main verification repaired (2026-12-31)
+- Regenerated `src/routeTree.gen.ts` (missing `/api/public/hooks/hq-dry-run`) and pointed the provider import guard at `providers/image-request.server.ts`, where the image handler moved. Added checks for auth, then charge, then provider order, and for who may load the handler. No app behaviour changed.
+- Evidence: typecheck clean, 162/162 tests, build and render e2e pass. The publish-approval DB script needs Docker and runs in CI.

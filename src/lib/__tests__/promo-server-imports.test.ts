@@ -1,9 +1,11 @@
 // Static guards for Promo Studio (design §5 and §11 "Grep/CI test"):
 //  - no file under src/routes or src/components imports the new server-only provider helpers or
-//    Promo Studio *.server modules. The one allowed exception is the existing paid server route
-//    src/routes/api/generate-image.ts, and only via a type-only import or a dynamic import inside
-//    its handler (after auth + chargeCredits).
-//  - the provider helpers are imported only by generate-image.ts and src/lib/promo-studio/**.
+//    Promo Studio *.server modules.
+//  - the provider helpers are imported only by the paid image handler
+//    src/lib/providers/image-request.server.ts (type-only, or dynamic after auth + chargeCredits)
+//    and by src/lib/promo-studio/**.
+//  - that handler is itself loaded only by dynamic import, from the generate-image route and the
+//    HQ marketing media server module.
 //  - Promo Studio code never touches user credits.
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -36,30 +38,27 @@ function imports(src: string): Array<{ spec: string; typeOnly: boolean; dynamic:
 
 const PROVIDER_HELPER = /(^|\/)providers\/(fal-image|openrouter-json)\.server(\.ts)?$/;
 const PROMO_SERVER = /(^|\/)promo-studio\/[^/]+\.server(\.ts)?$/;
-const ALLOWED_ROUTE = "src/routes/api/generate-image.ts";
+const IMAGE_HANDLER_SPEC = /(^|\/)providers\/image-request\.server(\.ts)?$/;
+const IMAGE_HANDLER = "src/lib/providers/image-request.server.ts";
+const IMAGE_HANDLER_USERS = ["src/lib/hq/marketing-media.server.ts", "src/routes/api/generate-image.ts"];
 
 const files = walk(SRC).filter((f) => !rel(f).includes("/__tests__/"));
 
 describe("server-only Promo Studio / provider modules", () => {
-  it("are not imported by src/routes or src/components (except the type/dynamic import in generate-image.ts)", () => {
+  it("are not imported by src/routes or src/components", () => {
     const offenders: string[] = [];
     for (const f of files) {
       const r = rel(f);
       if (!r.startsWith("src/routes/") && !r.startsWith("src/components/")) continue;
       for (const imp of imports(readFileSync(f, "utf8"))) {
-        if (!PROVIDER_HELPER.test(imp.spec) && !PROMO_SERVER.test(imp.spec)) continue;
-        const allowed =
-          r === ALLOWED_ROUTE &&
-          /providers\/fal-image\.server$/.test(imp.spec) &&
-          (imp.typeOnly || imp.dynamic);
-        if (!allowed) offenders.push(`${r} → ${imp.spec}`);
+        if (PROVIDER_HELPER.test(imp.spec) || PROMO_SERVER.test(imp.spec)) offenders.push(`${r} → ${imp.spec}`);
       }
     }
     expect(offenders).toEqual([]);
   });
 
-  it("the guard sees the generate-image imports (so it isn't vacuous)", () => {
-    const src = readFileSync(join(ROOT, ALLOWED_ROUTE), "utf8");
+  it("the guard sees the image handler's imports (so it isn't vacuous)", () => {
+    const src = readFileSync(join(ROOT, IMAGE_HANDLER), "utf8");
     const found = imports(src).filter((i) => PROVIDER_HELPER.test(i.spec));
     expect(found.map((i) => (i.typeOnly ? "type" : i.dynamic ? "dynamic" : "static")).sort()).toEqual([
       "dynamic",
@@ -68,11 +67,30 @@ describe("server-only Promo Studio / provider modules", () => {
     expect(src).not.toContain("https://fal.run/");
   });
 
-  it("provider helpers are imported only by generate-image.ts and src/lib/promo-studio/**", () => {
+  it("the image handler checks the user, then charges credits, then loads the provider", () => {
+    const src = readFileSync(join(ROOT, IMAGE_HANDLER), "utf8");
+    const steps = ["if (!userId) return unauthorized()", "await chargeCredits(", 'await import("@/lib/providers/fal-image.server")'];
+    const at = steps.map((step) => src.indexOf(step));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((x, y) => x - y));
+  });
+
+  it("the image handler is loaded only by dynamic import, from the two server modules that need it", () => {
+    const users: string[] = [];
+    for (const f of files) {
+      for (const imp of imports(readFileSync(f, "utf8"))) {
+        if (!IMAGE_HANDLER_SPEC.test(imp.spec)) continue;
+        users.push(imp.dynamic ? rel(f) : `${rel(f)} (not dynamic)`);
+      }
+    }
+    expect(users.sort()).toEqual(IMAGE_HANDLER_USERS);
+  });
+
+  it("provider helpers are imported only by the image handler and src/lib/promo-studio/**", () => {
     const offenders: string[] = [];
     for (const f of files) {
       const r = rel(f);
-      if (r === ALLOWED_ROUTE || r.startsWith("src/lib/promo-studio/")) continue;
+      if (r === IMAGE_HANDLER || r.startsWith("src/lib/promo-studio/")) continue;
       for (const imp of imports(readFileSync(f, "utf8"))) {
         if (PROVIDER_HELPER.test(imp.spec)) offenders.push(`${r} → ${imp.spec}`);
       }
