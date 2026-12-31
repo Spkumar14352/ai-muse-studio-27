@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { inspectAcceptance } from "./marketing-acceptance.server.ts";
 import { performanceRevisionGuard } from "./performance-guard.server.ts";
-import { approvalDigest, marketingSchedule, scheduleOptions, scheduleRevisionGuard } from "./marketing-schedule.server.ts";
+import { approvalDigest, marketingSchedule, scheduleOptions, scheduleRevisionGuard, storedDestinationsCurrent } from "./marketing-schedule.server.ts";
 import { isCurrent, readDryRun } from "../../../hq/src/marketing-schedule.ts";
 import { APPROVAL_CHANNELS, applyReview, reviewState, sameBinding, type Binding, type Decision, type Packet, type Review } from "../../../hq/src/marketing-approval.ts";
 import { readProfile, reviewIssues, PRODUCTS, type Catalog } from "../../../hq/src/marketing-profile.ts";
@@ -82,6 +83,18 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
     return (objects??[]).some((o:{name:string;metadata?:{size?:number;mimetype?:string}})=>o.name===job.lease_id+".mp4"&&Number(o.metadata?.size)===Number(obj(job.output_metadata).bytes)&&o.metadata?.mimetype==="video/mp4");
   };
   if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists,execution);
+  if(action==="approval-acceptance"){
+    const report=await inspectAcceptance({jobId:job.id,review:current,dryRun:obj(job.output_metadata).hq_dry_run,validateSource:context,objectExists,
+      destinationsCurrent:record=>current?storedDestinationsCurrent(db,owner,record,current):Promise.resolve(false)});
+    // Reject a report if protected approval/simulation or output identity changed during inspection.
+    const {data:latest,error:latestError}=await query().eq("id",job.id).maybeSingle();
+    const latestJob=latest as Job|null;
+    if(latestError||!latestJob||!outputMatches(latestJob,owner)||latestJob.output_path!==job.output_path||latestJob.completed_at!==job.completed_at||
+      digest(obj(latestJob.output_metadata).hq_approval??null)!==digest(obj(job.output_metadata).hq_approval??null)||
+      digest(obj(latestJob.output_metadata).hq_dry_run??null)!==digest(obj(job.output_metadata).hq_dry_run??null)||
+      digest(technical(latestJob))!==digest(technical(job)))return fail("Render or workflow changed during inspection; refresh",409);
+    return ok({report});
+  }
   if(action==="approval-detail"){
     let source:Awaited<ReturnType<typeof context>>|null=null,blocker="";
     try{source=await context();}catch(e){blocker=e instanceof Error?e.message:"Brief unavailable";}
