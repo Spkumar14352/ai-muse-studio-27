@@ -6,6 +6,10 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 2026-11-27 | feature | Auto DM: Instagram/Facebook comment-to-DM + DM keyword replies (Meta webhook, send queue, rules UI, Creator+ gate, "Coming soon" until Meta keys) | feature/auto-dm | review + PR | merge to main; run migration 20261127150000_auto_dm on production; set META_WEBHOOK_VERIFY_TOKEN; Meta App Review
 2026-11-27 | feature | ProdXStore Phase 2: HQ gets a Store section (sales, orders, products, reviews, messages, subscribers, offer banner) + All-revenue strip; pxs_* migrations and checkout edge functions recorded in repo; webhook skips CreatorFlow payments | feature/hq-store | PR | merge to main (deploys hq.prodxstore.com); then admin.prodxstore.com redirects to hq
 
+## HQ shows the real store products (2026-12-31)
+- UI only, `hq/`: the overview list and product selector came from four fixed names, two of which (Shubhodayam, ProdX Split) aren't store products. They now read `pxs_products`, the table prodxstore.com reads, and mark each product as on the website, not on the website or switched off. Marketing pages keep the brief-based list. No product data was changed.
+- Evidence: hq build passes, 120/120 hq tests, desktop and phone screens checked with sample figures. Pending: owner check with live data, code review.
+
 ## 2026-11-27 — Voiceover overlap (bug, small) + ProdXStore Phase 5 start
 - Fix: AI clip audio (hybrid/native) now ducks to 12% under the voiceover; regression test `voiceover-overlap.test.ts`. PR #89. Evidence: 127/127 tests, tsc clean, build passes.
 - Phase 5: KidsStories-Mega-pack PR #1 points India checkout to pay.prodxstore.com/checkout/kids-stories-bundle.

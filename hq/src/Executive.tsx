@@ -8,8 +8,7 @@ import { fetchPortfolio, istToday, type PortfolioData } from "./Portfolio";
 import { reportsApi } from "./Reports";
 import { needsYou } from "./needs-you";
 import { connections, opsNeeds, type Ops } from "./ops";
-import { businessArg, PRODUCT_KEYS, PRODUCT_META, productArg, salesFilter, type SalesFilter, type Scope, type StoreProductRef } from "./product-scope";
-import { PRODUCTS } from "./marketing-profile";
+import { businessArg, lookOf, onWebsite, placeOf, productArg, salesFilter, type SalesFilter, type Scope, type StoreProductRef } from "./product-scope";
 import { supabase } from "./supabase";
 import { Icon, type IconName } from "./icons";
 import { Card, Mark, Status } from "./ui";
@@ -19,23 +18,23 @@ type Totals = { range: PortfolioData; before: PortfolioData; today: PortfolioDat
 type Day = { date: string; business_id: string; gross_paise: number };
 const inr = (p: number) => rupees(p / 100);
 
-export function Executive({ m, metricsFailed, ops, days, scope, setScope, filter, store, name, go, refreshed }: {
-  m: Metrics | null; metricsFailed: boolean; ops: Ops; days: number; scope: Scope; setScope: (s: Scope) => void; filter: SalesFilter; store: StoreProductRef[] | null; name: string | null; go: Go; refreshed: number;
+export function Executive({ m, metricsFailed, ops, days, product, setScope, filter, store, name, go, refreshed }: {
+  m: Metrics | null; metricsFailed: boolean; ops: Ops; days: number; product: StoreProductRef | undefined; setScope: (s: Scope) => void; filter: SalesFilter; store: StoreProductRef[] | null; name: string | null; go: Go; refreshed: number;
 }) {
   const [t, setT] = useState<Totals | null>(null);
   const [daily, setDaily] = useState<Day[] | null>(null);
   const [byProduct, setByProduct] = useState<Partial<Record<string, number>>>({});
   const [error, setError] = useState<string | null>(null);
   const shown = useRef("");
+  const chosen = product?.id ?? "all";
 
   useEffect(() => {
     if (!refreshed) return; // products and numbers are still arriving; the first load follows
     let alive = true;
     // Clear old figures when the question changes, but keep them on screen during a refresh.
-    const key = `${scope}:${days}`;
+    const key = `${chosen}:${days}`;
     if (shown.current !== key) { setT(null); setDaily(null); shown.current = key; }
     setError(null);
-    if (filter.kind === "none") return;
     const b = businessArg(filter), p = productArg(filter);
     const from = istToday(-(days - 1)), to = istToday();
     void Promise.all([
@@ -49,17 +48,16 @@ export function Executive({ m, metricsFailed, ops, days, scope, setScope, filter
       setT({ range, before, today, month }); setDaily(d ? (d.data ?? []) as Day[] : []);
     }).catch((e: Error) => { if (alive) setError(e.message); });
     return () => { alive = false; };
-    // `filter` is derived from scope and the products loaded with each refresh.
+    // `filter` is derived from the chosen product and the products loaded with each refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, days, refreshed]);
+  }, [chosen, days, refreshed]);
 
   useEffect(() => {
     if (!store || !refreshed) return;
     let alive = true;
-    void Promise.all(PRODUCT_KEYS.map(async (k) => {
-      const f = salesFilter(k, store);
-      if (f.kind === "none") return [k, undefined] as const;
-      return [k, (await fetchPortfolio(istToday(-(days - 1)), istToday(), "live", businessArg(f), productArg(f))).totals.gross_paise] as const;
+    void Promise.all(store.filter((x) => x.is_active).map(async (x) => {
+      const f = salesFilter(x);
+      return [x.id, (await fetchPortfolio(istToday(-(days - 1)), istToday(), "live", businessArg(f), productArg(f))).totals.gross_paise] as const;
     })).then((rows) => { if (alive) setByProduct(Object.fromEntries(rows)); }).catch(() => { /* the KPI row reports the error */ });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,16 +68,16 @@ export function Executive({ m, metricsFailed, ops, days, scope, setScope, filter
     for (const r of daily ?? []) byDay.set(r.date, (byDay.get(r.date) ?? 0) + r.gross_paise / 100);
     return [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, a]) => ({ date, a }));
   }, [daily]);
-  const none = filter.kind === "none";
-  const loading = !t && !error && !none;
-  const blank = none ? "—" : error ? "—" : "…";
-  const activeProducts = store?.filter((p) => p.is_active && p.show_in_store).length;
+  const loading = !t && !error;
+  const blank = error ? "—" : "…";
+  const products = (store ?? []).filter((x) => x.is_active).sort((a, b) => Number(onWebsite(b)) - Number(onWebsite(a)));
+  const activeProducts = store?.filter(onWebsite).length;
   const kpis: Array<{ icon: IconName; color: string; label: string; value: string; note: string; now?: number; before?: number; to: string }> = [
     { icon: "profit", color: "var(--good)", label: `Total revenue, ${days} days`, value: t ? inr(t.range.totals.gross_paise) : blank,
-      note: t ? `${inr(t.today.totals.gross_paise)} today, ${inr(t.month.totals.gross_paise)} this month` : none ? "No sales source yet" : "", now: t?.range.totals.gross_paise, before: t?.before.totals.gross_paise, to: "/commerce/revenue" },
+      note: t ? `${inr(t.today.totals.gross_paise)} today, ${inr(t.month.totals.gross_paise)} this month` : "", now: t?.range.totals.gross_paise, before: t?.before.totals.gross_paise, to: "/commerce/revenue" },
     { icon: "bag", color: "var(--series-1)", label: `Paid orders, ${days} days`, value: t ? count(t.range.totals.paid_orders) : blank,
-      note: t ? `${inr(t.range.totals.refunds_paise)} refunded` : none ? "No sales source yet" : "", now: t?.range.totals.paid_orders, before: t?.before.totals.paid_orders, to: "/commerce/orders" },
-    { icon: "product", color: "#a855f7", label: "Active store products", value: store ? count(activeProducts ?? 0) : "…", note: store ? `${count(store.length)} in the catalogue` : "", to: "/commerce/products" },
+      note: t ? `${inr(t.range.totals.refunds_paise)} refunded` : "", now: t?.range.totals.paid_orders, before: t?.before.totals.paid_orders, to: "/commerce/orders" },
+    { icon: "product", color: "#a855f7", label: "Products on prodxstore.com", value: store ? count(activeProducts ?? 0) : "…", note: store ? `${count(store.length)} in your catalogue` : "", to: "/commerce/products" },
     { icon: "reel", color: "var(--warn)", label: "Reels awaiting approval", value: ops.reels ? count(ops.reels.pending) : ops.reels === null ? "—" : "…",
       note: ops.reels ? `${count(ops.reels.unreviewed)} finished, not reviewed yet` : ops.reels === null ? "Couldn't be checked" : "", to: "/publishing/approvals" },
   ];
@@ -99,25 +97,26 @@ export function Executive({ m, metricsFailed, ops, days, scope, setScope, filter
         ))}
       </section>
       <section className="lead">
-        <Card icon="bars" title="Revenue by day" sub={scope === "all" ? "All businesses, live payments" : PRODUCTS[scope]}>
-          {loading ? <div className="skel chart" /> : none ? <NoSource scope={scope} /> : filter.kind === "product" ? <p className="muted">Daily figures are recorded per business, not per product. See each sale in <button className="link" onClick={() => go("/commerce/payments")}>Payments</button>.</p>
+        <Card icon="bars" title="Revenue by day" sub={product?.name ?? "All businesses, live payments"}>
+          {loading ? <div className="skel chart" /> : filter.kind === "product" ? <p className="muted">Daily figures are recorded per business, not per product. See each sale in <button className="link" onClick={() => go("/commerce/payments")}>Payments</button>.</p>
             : error ? <p className="muted">Not available right now.</p> : <DayChart rows={chart} a="Revenue" />}
         </Card>
         {m ? <NeedsYou needs={needs} name={name} go={go} /> : metricsFailed ? <Card icon="inbox" title="Needs you"><p className="muted">Couldn't be checked. Use Try again above.</p></Card> : <div className="skel tall" />}
       </section>
       <section className="two">
-        <Card icon="portfolio" title="Product portfolio" sub={`Revenue in the last ${days} days. Select one to filter HQ.`}>
-          <ul className="rows">{PRODUCT_KEYS.map((k) => {
-            const f = store ? salesFilter(k, store) : null;
+        <Card icon="portfolio" title="Your products" sub={`Revenue in the last ${days} days. Select one to filter HQ.`}>
+          {!store ? <div className="skel chart" /> : !products.length ? <p className="muted">No active products yet. Add one in <button className="link" onClick={() => go("/commerce/products")}>Products</button>.</p> :
+          <ul className="rows">{products.map((x) => {
+            const look = lookOf(x), on = chosen === x.id;
             return (
-              <li key={k}><button aria-pressed={scope === k} onClick={() => { setScope(scope === k ? "all" : k); window.scrollTo(0, 0); }}>
-                <Mark icon={PRODUCT_META[k].icon} color={PRODUCT_META[k].color} />
-                <span><b>{PRODUCTS[k]}</b><span className="muted small">{PRODUCT_META[k].type}</span></span>
-                <span className="row-value">{!f ? "…" : f.kind === "none" ? <span className="muted small">No sales source</span> : byProduct[k] === undefined ? "…" : inr(byProduct[k]!)}</span>
-                {scope === k ? <Icon name="check" size={16} /> : <Icon name="arrow" size={15} />}
+              <li key={x.id}><button aria-pressed={on} onClick={() => { setScope(on ? "all" : x.id); window.scrollTo(0, 0); }}>
+                <Mark icon={look.icon} color={look.color} />
+                <span><b>{x.name}</b><span className={`small ${onWebsite(x) ? "muted" : "tone-warn"}`}>{onWebsite(x) && x.coming_soon ? "On prodxstore.com, coming soon" : placeOf(x)}</span></span>
+                <span className="row-value">{byProduct[x.id] === undefined ? "…" : inr(byProduct[x.id]!)}</span>
+                {on ? <Icon name="check" size={16} /> : <Icon name="arrow" size={15} />}
               </button></li>
             );
-          })}</ul>
+          })}</ul>}
         </Card>
         <Card icon="gauge" title="Connections and health" sub={m ? `Checked ${ago(m.generated_at)}` : undefined}>
           <ul className="rows">{connections(m, ops, metricsFailed).map((c) => (
@@ -139,12 +138,6 @@ function Change({ now, before, days }: { now: number; before: number; days: numb
   const c = before ? Math.round(((now - before) / before) * 100) : 0;
   if (!c) return null;
   return <span className={`delta ${c > 0 ? "up" : "down"}`} title={`Compared with the ${days} days before`}>{c > 0 ? "↑" : "↓"} {Math.abs(c)}%</span>;
-}
-export function NoSource({ scope }: { scope: Scope }) {
-  return (
-    <div className="empty"><Icon name="plug" size={22} /><b>{scope === "all" ? "Sales" : PRODUCTS[scope]} has no sales source yet</b>
-      <span className="muted">When it sells through your store, or you connect its payments, the numbers appear here.</span></div>
-  );
 }
 
 // ---------- Daily summary ----------

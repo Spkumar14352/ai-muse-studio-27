@@ -475,7 +475,7 @@ function Products({ d, reload, say }: Ctx) {
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const buyLink = (p: Product) => p.external_checkout_url || `${CHECKOUT_BASE}/checkout/${p.slug}`;
   return (
-    <Card icon="product" title="Products" sub="Shown on prodxstore.com automatically. INR products sell through Razorpay checkout; others link to their own page."
+    <Card icon="product" title="Products" sub="Products marked “on website” appear on prodxstore.com straight away. INR products sell through Razorpay checkout; others link to their own page."
       right={<button className="primary-sm" onClick={() => setEditing({ is_active: true, show_in_store: true, currency: "INR", features: [], gallery: [], category: "Creator Tools", billing_period: "one-time", gst_note: "incl. GST", display_order: d.products.length + 1 })}>+ New product</button>}>
       <div className="table-scroll"><table>
         <thead><tr><th /><th>Product</th><th>Category</th><th className="num">Price</th><th className="num">MRP</th><th className="num">Deposit</th><th>On store</th><th>Checkout</th><th /></tr></thead>
@@ -487,7 +487,7 @@ function Products({ d, reload, say }: Ctx) {
             <td className="num">{paise(p.price_paise, p.currency)}</td>
             <td className="num">{p.mrp_paise ? paise(p.mrp_paise, p.currency) : "—"}</td>
             <td className="num">{p.deposit_paise ? paise(p.deposit_paise, p.currency) : "—"}</td>
-            <td>{!p.is_active ? <span className="badge bad">hidden</span> : p.coming_soon ? <span className="badge warn">coming soon</span> : p.show_in_store ? <span className="badge">live</span> : <span className="badge">not listed</span>}</td>
+            <td>{!p.is_active ? <span className="badge bad">switched off</span> : p.coming_soon ? <span className="badge warn">coming soon</span> : p.show_in_store ? <span className="badge good">on website</span> : <span className="badge warn">not on website</span>}</td>
             <td className="muted small">{p.external_checkout_url ? "Own page" : p.currency === "INR" ? "Razorpay" : "—"}</td>
             <td className="row-actions">
               <button onClick={() => void copy(buyLink(p), say)}><Icon name="copy" size={14} />Copy buy link</button>

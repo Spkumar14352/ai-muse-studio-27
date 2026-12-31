@@ -1,28 +1,47 @@
-// The product selector. One choice filters every page that can be split by product, and pages say so when
-// a product has no sales source yet instead of showing ₹0.
+// The product selector. Store pages list the real catalogue (pxs_products, the table prodxstore.com reads).
+// Marketing pages list the products that have a marketing brief, some of which aren't sold in the store.
 import { PRODUCTS, type ProductKey } from "./marketing-profile.ts";
 import type { IconName } from "./icons";
 
-export type Scope = "all" | ProductKey;
-export type StoreProductRef = { id: string; name: string; is_active: boolean; show_in_store: boolean };
-export type SalesFilter = { kind: "all" } | { kind: "business"; id: string } | { kind: "product"; id: string; name: string } | { kind: "none" };
+/** "all", a store product id, or a marketing product key. */
+export type Scope = string;
+export type StoreProductRef = { id: string; name: string; is_active: boolean; show_in_store: boolean; coming_soon?: boolean; category?: string | null };
+export type SalesFilter = { kind: "all" } | { kind: "business"; id: string } | { kind: "product"; id: string; name: string };
 
-export const PRODUCT_META: Record<ProductKey, { type: string; icon: IconName; color: string; storeName: RegExp }> = {
-  "ai-blueprint": { type: "Digital product", icon: "book", color: "#6366f1", storeName: /automation blueprint/i },
-  shubhodayam: { type: "Mobile app", icon: "sunrise", color: "#b7892b", storeName: /shubhoday/i },
-  "prodx-split": { type: "Expense management", icon: "wallet", color: "#7c5fd3", storeName: /prodx split/i },
-  creatorflow: { type: "AI marketing platform", icon: "film", color: "#2f8f7f", storeName: /creatorflow/i },
+const STORE_NAME: Record<ProductKey, RegExp> = {
+  creatorflow: /creatorflow/i, shubhodayam: /shubhoday/i, "prodx-split": /prodx split/i, "ai-blueprint": /automation blueprint/i,
 };
-export const PRODUCT_KEYS: ProductKey[] = ["ai-blueprint", "shubhodayam", "prodx-split", "creatorflow"];
-export const isScope = (v: unknown): v is Scope => v === "all" || (typeof v === "string" && Object.hasOwn(PRODUCTS, v));
+export const PRODUCT_KEYS = Object.keys(PRODUCTS) as ProductKey[];
+const isKey = (v: string): v is ProductKey => Object.hasOwn(PRODUCTS, v);
+const keyOf = (p: StoreProductRef) => PRODUCT_KEYS.find((k) => STORE_NAME[k].test(p.name));
 
-/** Where a product's sales are recorded. */
-export function salesFilter(scope: Scope, store: StoreProductRef[]): SalesFilter {
-  if (scope === "all") return { kind: "all" };
-  // CreatorFlow AI sells through its own app, so its business ledger is the source.
-  if (scope === "creatorflow") return { kind: "business", id: "creatorflow" };
-  const p = store.find((x) => PRODUCT_META[scope].storeName.test(x.name));
-  return p ? { kind: "product", id: p.id, name: p.name } : { kind: "none" };
+/** The chosen product on store pages; undefined means all products. */
+export function storeProduct(scope: Scope, store: StoreProductRef[]): StoreProductRef | undefined {
+  return store.find((p) => p.id === scope) ?? (isKey(scope) ? store.find((p) => STORE_NAME[scope].test(p.name)) : undefined);
+}
+/** The chosen product on marketing pages. Products without a brief show everything. */
+export function marketingScope(scope: Scope, store: StoreProductRef[]): "all" | ProductKey {
+  if (isKey(scope)) return scope;
+  const p = store.find((x) => x.id === scope);
+  return (p && keyOf(p)) ?? "all";
+}
+/** Where a product's sales are recorded. CreatorFlow AI sells through its own app, so its business ledger is the source. */
+export function salesFilter(p: StoreProductRef | undefined): SalesFilter {
+  if (!p) return { kind: "all" };
+  return keyOf(p) === "creatorflow" ? { kind: "business", id: "creatorflow" } : { kind: "product", id: p.id, name: p.name };
 }
 export const businessArg = (f: SalesFilter) => (f.kind === "business" ? f.id : null);
 export const productArg = (f: SalesFilter) => (f.kind === "product" ? f.id : null);
+
+/** Same rule as prodxstore.com: a product is listed only when it is active and set to show. */
+export const onWebsite = (p: StoreProductRef) => p.is_active && p.show_in_store;
+export const PLACES = ["On prodxstore.com", "Not on the website", "Switched off"] as const;
+export const placeOf = (p: StoreProductRef): typeof PLACES[number] => (onWebsite(p) ? PLACES[0] : p.is_active ? PLACES[1] : PLACES[2]);
+
+const LOOKS: Array<[RegExp, IconName, string]> = [
+  [/software/i, "film", "#2f8f7f"], [/prompt/i, "book", "#6366f1"], [/marketing/i, "bars", "#c2622d"], [/kids/i, "sunrise", "#b7892b"], [/business/i, "building", "#7c5fd3"],
+];
+export function lookOf(p: StoreProductRef): { icon: IconName; color: string } {
+  const hit = LOOKS.find(([re]) => re.test(p.category ?? ""));
+  return hit ? { icon: hit[1], color: hit[2] } : { icon: "product", color: "#64748b" };
+}

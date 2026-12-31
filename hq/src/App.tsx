@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import type { Metrics } from "./types";
 import { AppSales, SystemHealth } from "./Dashboard";
 import { Portfolio } from "./Portfolio";
-import { Executive, NoSource, Summary } from "./Executive";
+import { Executive, Summary } from "./Executive";
 import { FollowUps } from "./FollowUps";
 import { Audit, Integrations, Jobs, SettingsPage, ThemePicker, Workflows } from "./System";
 import { ConfirmHost } from "./confirm";
@@ -14,7 +14,7 @@ import { useTheme } from "./theme";
 import { needsYou } from "./needs-you";
 import { opsNeeds, useOps } from "./ops";
 import { MODULES, moduleOf, pageOf, pathOf, routeFrom, type Route } from "./nav";
-import { isScope, PRODUCT_KEYS, salesFilter, type Scope, type StoreProductRef } from "./product-scope";
+import { marketingScope, PLACES, placeOf, PRODUCT_KEYS, salesFilter, storeProduct, type Scope, type StoreProductRef } from "./product-scope";
 import { PRODUCTS } from "./marketing-profile";
 import { CommandPalette, type Command } from "./CommandPalette";
 import type { StoreTab } from "./Store";
@@ -87,7 +87,7 @@ function Authed({ session }: { session: Session }) {
     setLoading(true);
     const [metrics, products] = await Promise.all([
       supabase.rpc("hq_metrics", { p_days: days }),
-      supabase.from("pxs_products").select("id,name,is_active,show_in_store").order("display_order"),
+      supabase.from("pxs_products").select("id,name,is_active,show_in_store,coming_soon,category").order("display_order"),
     ]);
     setLoading(false);
     setStore((old) => (products.error ? old ?? [] : (products.data ?? []) as StoreProductRef[]));
@@ -126,9 +126,11 @@ function Authed({ session }: { session: Session }) {
   useEffect(() => { document.title = `${page.label} · ProdX HQ`; }, [page]);
 
   // ---- preferences ----
-  const [scope, setScopeState] = useState<Scope>(() => { const v = read("hq-product"); return isScope(v) ? v : "all"; });
+  const [scope, setScopeState] = useState<Scope>(() => read("hq-product") || "all");
   const setScope = useCallback((v: Scope) => { setScopeState(v); write("hq-product", v); }, []);
-  const filter = useMemo(() => salesFilter(scope, store ?? []), [scope, store]);
+  const product = useMemo(() => storeProduct(scope, store ?? []), [scope, store]);
+  const filter = useMemo(() => salesFilter(product), [product]);
+  const brief = marketingScope(scope, store ?? []);
   const [theme, setTheme] = useTheme();
   const [narrow, setNarrow] = useState(() => read("hq-sidebar") === "narrow");
   const pickDays = useCallback((r: number) => { setDays(r); write("hq-days", String(r)); }, []);
@@ -148,12 +150,12 @@ function Authed({ session }: { session: Session }) {
   const commands = useMemo<Command[]>(() => [
     ...MODULES.flatMap((x) => x.pages.map((p) => ({ id: `${x.id}-${p.id}`, label: p.label, group: x.label, icon: p.icon, words: p.words, run: () => go(pathOf({ module: x.id, page: p.id })) }))),
     { id: "all", label: "Show all products", group: "Product", icon: "portfolio", run: () => setScope("all") },
-    ...PRODUCT_KEYS.map((k) => ({ id: `p-${k}`, label: `Show ${PRODUCTS[k]}`, group: "Product", icon: "portfolio" as const, run: () => setScope(k) })),
+    ...(store ?? []).map((x) => ({ id: `p-${x.id}`, label: `Show ${x.name}`, group: "Product", icon: "portfolio" as const, run: () => setScope(x.id) })),
     { id: "refresh", label: "Refresh numbers", group: "Actions", icon: "refresh", words: "reload", run: refresh },
     ...RANGES.map((r) => ({ id: `d${r}`, label: `Show last ${r} days`, group: "Actions", icon: "calendar" as const, run: () => pickDays(r) })),
     ...(["dark", "light", "system"] as const).map((t) => ({ id: `t-${t}`, label: `Use ${t} theme`, group: "Actions", icon: t === "dark" ? "moon" as const : t === "light" ? "sun" as const : "system" as const, run: () => setTheme(t) })),
     { id: "signout", label: "Sign out", group: "Actions", icon: "signout", run: signOut },
-  ], [go, refresh, pickDays, setScope, setTheme, signOut]);
+  ], [go, refresh, pickDays, store, setScope, setTheme, signOut]);
 
   // Marketing opens on first use, then stays loaded so an unsaved brief survives visiting other pages.
   const marketingPage = MARKETING_PAGES[`${route.module}/${route.page}`] ?? null;
@@ -218,8 +220,13 @@ function Authed({ session }: { session: Session }) {
           <div className="top-title"><span className="muted small">{mod.label}</span><h1>{page.label}</h1></div>
           <div className="controls">
             <span className="muted small updated">{m ? `Updated ${ago(m.generated_at)}` : ""}</span>
-            {scoped && <select className="scope" value={scope} onChange={(e) => setScope(e.target.value as Scope)} aria-label="Product">
-              <option value="all">All products</option>{PRODUCT_KEYS.map((k) => <option key={k} value={k}>{PRODUCTS[k]}</option>)}</select>}
+            {scoped && <select className="scope" value={marketingPage ? brief : product?.id ?? "all"} onChange={(e) => setScope(e.target.value)} aria-label="Product">
+              <option value="all">All products</option>{marketingPage
+                ? PRODUCT_KEYS.map((k) => <option key={k} value={k}>{PRODUCTS[k]}</option>)
+                : PLACES.map((place) => {
+                  const list = (store ?? []).filter((x) => placeOf(x) === place);
+                  return list.length > 0 && <optgroup key={place} label={place}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>;
+                })}</select>}
             {page.days && <div className="seg" role="group" aria-label="Date range">
               {RANGES.map((r) => <button key={r} aria-pressed={days === r} className={days === r ? "on" : ""} onClick={() => pickDays(r)}>{r}d</button>)}
             </div>}
@@ -232,12 +239,12 @@ function Authed({ session }: { session: Session }) {
         </nav>
         {error && <div className="alert">Couldn't load the CreatorFlow AI numbers: {error.text} <button className="link" onClick={refresh}>Try again</button></div>}
         <Suspense fallback={<Skeleton />}>
-          {at === "overview/executive" && <Executive m={m} metricsFailed={!!error} ops={ops} days={days} scope={scope} setScope={setScope} filter={filter} store={store} name={firstName} go={go} refreshed={refreshed} />}
+          {at === "overview/executive" && <Executive m={m} metricsFailed={!!error} ops={ops} days={days} product={product} setScope={setScope} filter={filter} store={store} name={firstName} go={go} refreshed={refreshed} />}
           {at === "overview/summary" && <Summary m={m} />}
-          {at === "commerce/revenue" && (filter.kind === "none" ? <main className="card"><NoSource scope={scope} /></main> : <Portfolio filter={filter} />)}
-          {storeTab && (scoped && (filter.kind === "none" || filter.kind === "business")
-            ? <main className="card"><div className="empty"><Icon name="store" size={22} /><b>{scope === "all" ? "" : PRODUCTS[scope]} isn't sold in the ProdX store</b><span className="muted">These pages show store sales only.</span><button onClick={() => setScope("all")}>Show all products</button></div></main>
-            : <Store tab={storeTab} days={days} refreshed={m?.generated_at} filter={filter} />)}
+          {at === "commerce/revenue" && <Portfolio filter={filter} />}
+          {storeTab && (scoped && filter.kind === "business" && storeTab !== "products"
+            ? <main className="card"><div className="empty"><Icon name="store" size={22} /><b>{product?.name} sells through its own app</b><span className="muted">This page shows sales from pay.prodxstore.com only. See its sales under Revenue.</span><button onClick={() => setScope("all")}>Show all products</button></div></main>
+            : <Store tab={storeTab} days={days} refreshed={m?.generated_at} filter={storeTab === "products" && product ? { kind: "product", id: product.id, name: product.name } : filter} />)}
           {at === "commerce/followups" && <FollowUps m={m} days={days} refreshed={refreshed} />}
           {at === "analytics/sales" && (m ? <AppSales m={m} /> : !error && <Skeleton />)}
           {at === "automation/workflows" && <Workflows m={m} ops={ops} go={go} />}
@@ -247,7 +254,7 @@ function Authed({ session }: { session: Session }) {
           {at === "system/integrations" && <Integrations m={m} ops={ops} go={go} />}
           {at === "system/audit" && <Audit />}
           {at === "system/settings" && <SettingsPage theme={theme} setTheme={setTheme} days={days} setDays={pickDays} ranges={RANGES} email={session.user.email} signOut={signOut} go={go} />}
-          {(marketingUsed || marketingPage) && <Marketing key={session.user.id} page={marketingPage} scope={scope} ops={ops} reloadOps={reloadOps} metrics={m} go={go} />}
+          {(marketingUsed || marketingPage) && <Marketing key={session.user.id} page={marketingPage} scope={brief} ops={ops} reloadOps={reloadOps} metrics={m} go={go} />}
         </Suspense>
         <footer className="muted small">Live from the ProdXStore database. Refreshes every 5 minutes. Times in IST.</footer>
       </div>
