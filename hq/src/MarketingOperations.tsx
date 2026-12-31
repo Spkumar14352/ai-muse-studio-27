@@ -1,3 +1,4 @@
+import type { DailyPilotReport } from "./marketing-live-pilot";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {PRODUCTS,type Catalog} from "./marketing-profile";
 import {istDate} from "./campaign-intelligence";
@@ -8,6 +9,9 @@ export function MarketingOperations({api,catalog}:{api:Api;catalog:Catalog|null}
  const [rows,setRows]=useState<PilotRow[]>([]),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false),[truncated,setTruncated]=useState(false),[reload,setReload]=useState(0),[message,setMessage]=useState("");
  const [day,setDay]=useState(istDate),[kitId,setKitId]=useState(""),[start,setStart]=useState(istDate),[selected,setSelected]=useState(""),[postKey,setPostKey]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[sessions,setSessions]=useState(""),[converted,setConverted]=useState(""),[attested,setAttested]=useState(false),[busy,setBusy]=useState(false);
  const lock=useRef(false);
+ const [daily,setDaily]=useState<DailyPilotReport|null>(null),[dailyBusy,setDailyBusy]=useState(false);
+ async function prepareDaily(){if(dailyBusy)return;setDailyBusy(true);setDaily(null);try{const r=await api<{report:DailyPilotReport}>({action:"pilot-daily-report"});setDaily(r.report);}catch{setMessage("Daily report unavailable; matching M12 API must be deployed.");}finally{setDailyBusy(false);}}
+ function downloadDaily(){if(!daily)return;const url=URL.createObjectURL(new Blob([JSON.stringify(daily,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="creatorflow-daily-"+daily.date+".json";a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
  useEffect(()=>{const c=new AbortController();setLoading(true);setFailed(false);setRows([]);setSelected("");setAttested(false);void api<{pilotVersion?:number;rows:PilotRow[];truncated:boolean}>({action:"analytics-list",days:180},c.signal).then(r=>{if(!c.signal.aborted){if(r.pilotVersion!==1||!Array.isArray(r.rows)){setFailed(true);return;}setRows(r.rows);setTruncated(r.truncated);}}).catch(()=>{if(!c.signal.aborted)setFailed(true);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[api,reload]);
  const ready=useMemo(()=>catalog?productPilotReadiness(catalog):[],[catalog]);
  const kit=catalog?.kits.find(k=>k.id===kitId);
@@ -45,6 +49,10 @@ export function MarketingOperations({api,catalog}:{api:Api;catalog:Catalog|null}
  {linkError&&<p role="alert">{linkError}</p>}
  {link&&<><p className="small">Campaign: <b style={{overflowWrap:"anywhere"}}>{link.campaign}</b> · {link.start} to {link.end}</p><label>Tagged destination<input readOnly value={link.destination} onFocus={e=>e.target.select()}/></label><button onClick={()=>void navigator.clipboard.writeText(link!.destination).then(()=>setMessage("Link copied. Verify it, then save it in the product brief before generating a reel.")).catch(()=>setMessage("Clipboard unavailable; select and copy the link manually."))}>Copy tagged link</button><p className="muted small">Manually verify the link and save it as the brief destination before rendering and review. Existing approval is not modified. Tags identify a shared campaign, not an individual platform. Destination analytics must actually capture the tags.</p></>}
  </div>
+ <h3>Previous completed day report (IST)</h3>
+ <p className="muted small">Generate the same aggregate report a separately configured scheduler can retrieve. No email, Telegram or WhatsApp message is sent.</p>
+ <button disabled={dailyBusy} onClick={()=>void prepareDaily()}>{dailyBusy?"Preparing…":"Prepare yesterday's daily report"}</button>
+ {daily&&<><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",font:"inherit"}}>{daily.text}</pre><div className="controls"><button onClick={()=>void navigator.clipboard.writeText(daily.text).then(()=>setMessage("Daily report copied.")).catch(()=>setMessage("Clipboard unavailable; download JSON instead."))}>Copy report text</button><button onClick={downloadDaily}>Download report JSON</button></div></>}
  <h3>Daily review (IST)</h3>
  <label>Review date<input type="date" max={istDate()} value={day} onChange={e=>{if(e.target.value)setDay(e.target.value);}}/></label>
  {loading?<p>Loading protected workflow evidence…</p>:failed?<p role="alert">Review unavailable or matching M11 API is not deployed. No metrics inferred.</p>:<>

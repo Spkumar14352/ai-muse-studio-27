@@ -1,3 +1,4 @@
+import { enabledChannels } from "../../../hq/src/marketing-publish.ts";
 import { workerAvailableFor } from "./dry-run-worker-config.server.ts";
 
 type Env = Record<string, string | undefined>;
@@ -10,6 +11,7 @@ export function renderEnabled(env: Env = process.env): boolean {
 export function marketingReadiness(owner: string, env: Env = process.env) {
   return {
     publishingMode: "dry-run" as const,
+    livePublishingChannels: enabledChannels(env),
     paidMediaEnabled: paidMediaEnabled(env),
     renderEnabled: renderEnabled(env),
     backgroundDryRunEnabled: workerAvailableFor(owner, env),

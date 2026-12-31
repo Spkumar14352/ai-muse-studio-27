@@ -1,3 +1,7 @@
+import { verifyPilotDestination } from "./live-pilot.server.ts";
+import { enabledChannels } from "../../../hq/src/marketing-publish.ts";
+import { trackingFromDestination } from "../../../hq/src/marketing-operation.ts";
+import type { LivePilotReport } from "../../../hq/src/marketing-live-pilot.ts";
 import { marketingCampaignMeasurement } from "./marketing-campaign.server.ts";
 import { marketingPublish } from "./marketing-publish.server.ts";
 import { createHash } from "node:crypto";
@@ -87,9 +91,22 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
   if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists,execution);
   if(typeof action==="string"&&action.startsWith("approval-publish-"))return marketingPublish(db,owner,body,job,current,context,objectExists,execution);
   if(action==="approval-campaign-record"||action==="approval-campaign-remove")return marketingCampaignMeasurement(db,owner,body,job,current,context,objectExists,execution);
-  if(action==="approval-acceptance"){
+  if(action==="approval-acceptance"||action==="approval-live-pilot"){
+    const live=action==="approval-live-pilot";
+    if(live&&(execution!=="manual"||body.confirmReadOnly!==true))return fail("Explicit manual read-only verification required",403);
     const report=await inspectAcceptance({jobId:job.id,review:current,dryRun:obj(job.output_metadata).hq_dry_run,validateSource:context,objectExists,
       destinationsCurrent:record=>current?storedDestinationsCurrent(db,owner,record,current):Promise.resolve(false)});
+    let liveReport:LivePilotReport|null=null;
+    if(live){
+      if(report.outcome!=="simulation-verified"||!current||body.expectedReviewRevision!==report.reviewRevision||body.expectedScheduleRevision!==report.scheduleRevision)return fail("Refresh current successful simulation first",409);
+      const record=readDryRun(obj(job.output_metadata).hq_dry_run);
+      const destination=record?.destinations.find(d=>d.channel===body.channel);
+      if(!destination||!record||Date.parse(record.dueAt)>Date.now())return fail("Select an exact due approved destination",409);
+      const result=await verifyPilotDestination(db,owner,destination);
+      const recheck=await inspectAcceptance({jobId:job.id,review:current,dryRun:obj(job.output_metadata).hq_dry_run,validateSource:context,objectExists,destinationsCurrent:r=>storedDestinationsCurrent(db,owner,r,current!)});
+      if(recheck.outcome!=="simulation-verified")return fail("Workflow or account changed during verification; refresh",409);
+      liveReport={version:1,mode:"read-only",jobId:job.id,channel:destination.channel,checkedAt:new Date().toISOString(),reviewRevision:report.reviewRevision,scheduleRevision:report.scheduleRevision,identityStatus:result.status,detail:result.message,missing:result.missing,tracking:trackingFromDestination(current.binding.destination,current.binding.productKey,current.binding.kitId)?"tagged":"not-tagged",controlledPublishingEnabled:enabledChannels(process.env).includes(destination.channel),actualPublishingAuthorized:false,attributionVerified:false,writeTested:false};
+    }
     // Reject a report if protected approval/simulation or output identity changed during inspection.
     const {data:latest,error:latestError}=await query().eq("id",job.id).maybeSingle();
     const latestJob=latest as Job|null;
@@ -97,7 +114,7 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
       digest(obj(latestJob.output_metadata).hq_approval??null)!==digest(obj(job.output_metadata).hq_approval??null)||
       digest(obj(latestJob.output_metadata).hq_dry_run??null)!==digest(obj(job.output_metadata).hq_dry_run??null)||
       digest(technical(latestJob))!==digest(technical(job)))return fail("Render or workflow changed during inspection; refresh",409);
-    return ok({report});
+    return liveReport?ok({liveReport}):ok({report});
   }
   if(action==="approval-detail"){
     let source:Awaited<ReturnType<typeof context>>|null=null,blocker="";

@@ -5,10 +5,10 @@ import { marketingReadiness, paidMediaEnabled, renderEnabled, readMarketingBody 
 const owner = "11111111-1111-4111-8111-111111111111";
 const request = (body: BodyInit, headers: Record<string,string> = {}) => new Request("https://example.com/api/hq/marketing", { method: "POST", headers: { "content-type": "application/json", ...headers }, body, duplex: "half" } as RequestInit);
 test("M7 configuration is default-off and never serializes credentials or owner", () => {
-  assert.deepEqual(marketingReadiness(owner, {}), { publishingMode: "dry-run", paidMediaEnabled: false, renderEnabled: false, backgroundDryRunEnabled: false });
+  assert.deepEqual(marketingReadiness(owner, {}), { publishingMode: "dry-run", livePublishingChannels: [], paidMediaEnabled: false, renderEnabled: false, backgroundDryRunEnabled: false });
   const env = { FAL_KEY: "test-provider-key", HQ_MARKETING_AI_ENABLED: "true", HQ_MARKETING_RENDER_ENABLED: "true", VIDEO_SERVER_RENDER_ENABLED: "true", HQ_DRY_RUN_WORKER_OWNER_ID: owner, HQ_DRY_RUN_WORKER_SECRET: "x".repeat(40), HQ_DRY_RUN_WORKER_ENABLED: "true" };
   const result = marketingReadiness(owner, env);
-  assert.deepEqual(result, { publishingMode: "dry-run", paidMediaEnabled: true, renderEnabled: true, backgroundDryRunEnabled: true });
+  assert.deepEqual(result, { publishingMode: "dry-run", livePublishingChannels: [], paidMediaEnabled: true, renderEnabled: true, backgroundDryRunEnabled: true });
   assert.equal(marketingReadiness("different-owner", env).backgroundDryRunEnabled, false);
   assert.ok(!JSON.stringify(result).includes(env.FAL_KEY));
   assert.ok(!JSON.stringify(result).includes(owner));

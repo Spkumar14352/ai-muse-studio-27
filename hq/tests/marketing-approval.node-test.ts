@@ -462,3 +462,27 @@ test("M11 rejects untagged approvals, missing evidence, duplicate anchors and ch
  f.tables.brand_kits[0].updated_at="changed";
  assert.equal((await f.call({...req,expectedMeasurementRevision:1})).status,409);
 });
+
+test("M12 live preflight requires explicit current successful simulation, stays read only",()=>withTestKey(async()=>{
+ const f=fixture(true);setupSchedule(f);await approveFixture(f);
+ const req={action:"approval-live-pilot",jobId,channel:"youtube_shorts",expectedReviewRevision:2,expectedScheduleRevision:2,confirmReadOnly:true};
+ const original=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw new Error("Network disabled");};
+ try{
+  assert.equal((await f.call(req,project)).status,404);assert.equal((await f.call(req)).status,409);
+  await f.call(queueRequest);await f.call(runRequest);
+  const before=structuredClone(f.tables);
+  assert.equal((await f.call({...req,confirmReadOnly:false})).status,403);
+  assert.equal((await f.call({...req,channel:"facebook_reels"})).status,409);
+  assert.equal((await f.call({...req,expectedScheduleRevision:1})).status,409);
+  const r=await f.call(req);assert.equal(r.status,200);
+  const report=r.body.liveReport as import("../src/marketing-live-pilot.ts").LivePilotReport;
+  assert.equal(report.identityStatus,"reconnect");assert.equal(report.actualPublishingAuthorized,false);assert.equal(report.attributionVerified,false);assert.equal(report.tracking,"tagged");assert.equal(calls,0);assert.deepEqual(f.tables,before);
+ }finally{globalThis.fetch=original;}
+}));
+test("M12 aggregate daily report rechecks role, omits account, render and campaign identities",async()=>{
+ const {getDailyPilotReport}=await import("../../src/lib/hq/daily-pilot-report.server.ts");
+ const f=fixture(true);await approveFixture(f);
+ const r=await getDailyPilotReport(f.db,owner,new Date("2026-12-31T12:00:00Z"));
+ assert.equal(r.status,200);assert.equal((await getDailyPilotReport(f.db,project)).status,403);
+ const serialized=JSON.stringify(r);for(const value of [owner,jobId,kitId,"example.com",project])assert.ok(!serialized.includes(value));
+});
