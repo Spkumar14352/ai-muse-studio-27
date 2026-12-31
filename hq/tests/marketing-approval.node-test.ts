@@ -1,3 +1,4 @@
+import { buildTrackingLink } from "../src/marketing-operation.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyReview, checksComplete, EMPTY_CHECKS, parsePacket, type Binding, type Packet, type Review } from "../src/marketing-approval.ts";
@@ -58,9 +59,10 @@ test("expired publishing intent cannot receive approval",()=>{
 });
 
 // Service-role repository fixture: emulate owner/output/revision predicates and storage; no network.
-function fixture(){
+function fixture(tagged=false){
  const profile={...template("prodx-split"),businessId:"b",release:"preview" as const,goal:"awareness" as const,audience:"Friends",facts:"Verified fixture",cta:"See preview",destination:"https://example.com"};
- const plan=buildCreative({profile,item:buildCalendar(profile,"2026-12-31",["youtube_shorts","instagram_reels"])[7],kitId,revision,duration:30,hookId:"question",fact:profile.facts});
+ if(tagged)profile.destination=buildTrackingLink(profile.destination,profile.productKey,kitId,"2026-12-01").destination;
+ const plan=buildCreative({profile,item:buildCalendar(profile,tagged?"2026-12-01":"2026-12-31",["youtube_shorts","instagram_reels"])[7],kitId,revision,duration:30,hookId:"question",fact:profile.facts});
  const manifest=renderManifest(owner,project,plan,ROLES.map(role=>({role,mime:"image/png",size:100})),true);
  const job={id:jobId,user_id:owner,project_id:project,manifest,status:"completed",output_path:binding.outputPath,lease_id:lease,completed_at:revision,created_at:revision,output_metadata:{width:1080,height:1920,fps:30,codec:"h264",duration:30,bytes:1024,quality:{blackIntervals:0}} as Record<string,unknown>};
  const tables:Record<string,Record<string,unknown>[]>={
@@ -68,7 +70,7 @@ function fixture(){
  };
  let storageExists=true;
  const get=(r:Record<string,unknown>,key:string):unknown=>{
-  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run|hq_performance|hq_publication)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
+  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run|hq_performance|hq_publication|hq_campaign_measurement)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
   const value=(r.output_metadata as Record<string,unknown>)?.[m[1]]??null;
   return m[2]?String((value as Record<string,unknown>|null)?.[m[2]]??""):value;
  };
@@ -426,3 +428,37 @@ test("M10 in-flight claim blocks approval overwrite; prior attempt remains after
  assert.equal((await f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Revoke"})).status,200);
  assert.equal((f.job.output_metadata.hq_publication as {revision:number}).revision,2);
 }));
+
+test("M11 records only owner-approved tracked campaign with reported post; CAS and removal",async()=>{
+ const f=fixture(true);await approveFixture(f);
+ const tracking=buildTrackingLink("https://example.com","prodx-split",kitId,"2026-12-01");
+ const req={action:"approval-campaign-record",jobId,expectedReviewRevision:2,expectedMeasurementRevision:0,postKey:"youtube_shorts:AbCdEf12345",measurement:{campaign:tracking.campaign,from:"2026-12-01",to:"2026-12-30",sessions:20,convertedSessions:null,attested:true}};
+ const originalFetch=globalThis.fetch;globalThis.fetch=async()=>{throw new Error("Network must not be called");};
+ try{
+  assert.equal((await f.call(req,project)).status,404);assert.equal((await f.call(req)).status,409);
+  const reported=await marketingAnalytics(f.db,owner,analyticsRequest);assert.equal(reported.status,200);
+  const snapshot=(f.job.output_metadata.hq_performance as PerformanceRecord).entries[0];
+  const request={...req,postKey:snapshot.postKey};
+  const results=await Promise.all([f.call(request),f.call(request)]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const r=await marketingAnalytics(f.db,owner,{action:"analytics-list",days:180});
+  const rows=r.body.rows as import("../src/marketing-operation.ts").PilotRow[];assert.equal(rows[0].measurementCurrent,true);assert.equal(rows[0].measurement?.sessions,20);
+  assert.equal((await f.call({action:"approval-campaign-remove",jobId,expectedReviewRevision:2,expectedMeasurementRevision:1,confirm:true})).status,200);
+  assert.equal((f.job.output_metadata.hq_campaign_measurement as {removed:boolean}).removed,true);
+ }finally{globalThis.fetch=originalFetch;}
+});
+
+test("M11 rejects untagged approvals, missing evidence, duplicate anchors and changed source",async()=>{
+ const plain=fixture();await approveFixture(plain);
+ const f=fixture(true);await approveFixture(f);
+ const tracking=buildTrackingLink("https://example.com","prodx-split",kitId,"2026-12-01");
+ const req={action:"approval-campaign-record",jobId,expectedReviewRevision:2,expectedMeasurementRevision:0,postKey:"youtube_shorts:ABCDEFGHIJK",measurement:{campaign:tracking.campaign,from:"2026-12-01",to:"2026-12-30",sessions:20,convertedSessions:null,attested:true}};
+ assert.equal((await plain.call(req)).status,409);
+ assert.equal((await f.call(req)).status,409);
+ assert.equal((await marketingAnalytics(f.db,owner,analyticsRequest)).status,200);
+ assert.equal((await f.call(req)).status,200);
+ const copy=structuredClone(f.job);copy.id=destinationId;f.tables.professional_render_jobs.push(copy);
+ assert.equal((await f.call({...req,expectedMeasurementRevision:1})).status,409);
+ f.tables.professional_render_jobs.pop();
+ f.tables.brand_kits[0].updated_at="changed";
+ assert.equal((await f.call({...req,expectedMeasurementRevision:1})).status,409);
+});

@@ -1,6 +1,8 @@
+import { readMeasurement, trackingFromDestination, type PilotRow } from "../../../hq/src/marketing-operation.ts";
+import { readPublication } from "../../../hq/src/marketing-publish.ts";
 // No provider API, posting, token access or paid calls.
 import { APPROVAL_CHANNELS, checksComplete, reviewState, type Review } from "../../../hq/src/marketing-approval.ts";
-import { applyPerformance, createSnapshot, readPerformance, type AnalyticsRow, type PerformanceRecord } from "../../../hq/src/marketing-performance.ts";
+import { applyPerformance, createSnapshot, readPerformance, type PerformanceRecord } from "../../../hq/src/marketing-performance.ts";
 import { isCurrent, readDryRun } from "../../../hq/src/marketing-schedule.ts";
 import { UUID, isMarketingManifest } from "../../../hq/src/marketing-render.ts";
 import { PRODUCTS } from "../../../hq/src/marketing-profile.ts";
@@ -22,7 +24,7 @@ function readReview(job:Job):Review|null{
     r.status==="approved"&&!checksComplete(r.checks)))throw new Error("Invalid approval binding");
  return r;
 }
-export function analyticsRow(job:Job,owner:string):AnalyticsRow|null{
+export function analyticsRow(job:Job,owner:string):PilotRow|null{
  if(!matches(job,owner))return null;
  let review:Review|null=null,performance:PerformanceRecord|null=null,invalid=false,dryRunStatus="none",attempts=0,automatic=false;
  try{review=readReview(job);}catch{invalid=true;}
@@ -31,7 +33,12 @@ export function analyticsRow(job:Job,owner:string):AnalyticsRow|null{
   const r=readDryRun(obj(job.output_metadata).hq_dry_run);
   if(r){const current=isCurrent(r,review,review?approvalDigest(review):"");dryRunStatus=current?r.status:"stale";attempts=r.attempts;automatic=current&&r.automatic===true;}
  }catch{invalid=true;dryRunStatus="invalid";}
- return {id:job.id,completedAt:job.completed_at,productKey:review?.binding.productKey??null,approvalStatus:review?.status??"unreviewed",reviewRevision:review?.revision??0,
+ let measurement:PilotRow["measurement"]=null,publication:PilotRow["publication"]=[];
+ try{measurement=readMeasurement(obj(job.output_metadata).hq_campaign_measurement);}catch{invalid=true;}
+ try{publication=(readPublication(obj(job.output_metadata).hq_publication)?.entries??[]).map(({channel,state,updatedAt,approvalRevision,options})=>({channel,state,updatedAt,approvalRevision,options}));}catch{invalid=true;}
+ const tracking=review?trackingFromDestination(review.binding.destination,review.binding.productKey,review.binding.kitId):null;
+ const measurementCurrent=!!measurement&&!measurement.removed&&!invalid&&review?.status==="approved"&&measurement.approvalRevision===review.revision&&tracking?.campaign===measurement.campaign&&tracking.destination===measurement.destination&&measurement.from>=tracking.start&&measurement.to<=tracking.end&&!!performance?.entries.some(e=>e.postKey===measurement!.postKey&&e.approvalRevision===review!.revision);
+ return {tracking,publication,measurement,measurementCurrent,id:job.id,completedAt:job.completed_at,productKey:review?.binding.productKey??null,approvalStatus:review?.status??"unreviewed",reviewRevision:review?.revision??0,
   channels:review?.packet.platforms.map(p=>p.channel)??[],dryRunStatus,automatic,attempts,performance:performance?{revision:performance.revision,entries:performance.entries}:null,invalid};
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,7 +51,7 @@ export async function marketingAnalytics(db:any,owner:string,body:Record<string,
   const {data,error}=await query().gte("completed_at",since).order("completed_at",{ascending:false}).limit(301);
   if(error)return fail("Analytics unavailable",503);
   const raw=(data??[]) as Job[];
-  return ok({rows:raw.slice(0,300).map(j=>analyticsRow(j,owner)).filter(Boolean),truncated:raw.length>300,since});
+  return ok({pilotVersion:1,rows:raw.slice(0,300).map(j=>analyticsRow(j,owner)).filter(Boolean),truncated:raw.length>300,since});
  }
  if(!["analytics-record","analytics-remove"].includes(String(body.action))||typeof body.jobId!=="string"||!UUID.test(body.jobId))return fail("Invalid analytics action");
  const {data,error}=await query().eq("id",body.jobId).maybeSingle();

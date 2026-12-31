@@ -1,3 +1,4 @@
+import { MarketingOperations } from "./MarketingOperations";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { PRODUCTS, RELEASES, GOALS, template, parseProfile, matchingProduct, reviewIssues, type Catalog, type Profile, type ProductKey } from "./marketing-profile";
@@ -67,6 +68,7 @@ export function Marketing() {
   const field = { display: "grid", gap: 5 };
   return <main className="grid">
     <MarketingReadiness api={api} />
+    <MarketingOperations api={api} catalog={catalog} />
     <section className="card">
       <header><div><h2>Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. Plan campaigns without generation or publishing.</p></div>
         <button disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved draft changes?")) setReload(n => n + 1); }}>Reload</button></header>
