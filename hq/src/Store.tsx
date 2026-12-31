@@ -13,13 +13,13 @@ export const STORE_BASE = "https://prodxstore.com";
 
 // ---------- types ----------
 export type Tx = {
-  id: string; invoice_no: string | null; order_id: string | null; product_name: string | null; kind: string;
+  id: string; invoice_no: string | null; order_id: string | null; product_id?: string | null; product_name: string | null; kind: string;
   customer_name: string | null; email: string | null; phone: string | null; amount_paise: number; gateway: string;
   razorpay_order_id: string | null; razorpay_payment_id: string | null; method: string | null; status: string;
   fee_paise: number | null; paid_at: string | null; created_at: string; payment_env?: string | null;
 };
 type Order = {
-  id: string; order_no: string; product_name: string; customer_name: string | null; email: string | null; phone: string | null;
+  id: string; order_no: string; product_id?: string | null; product_name: string; customer_name: string | null; email: string | null; phone: string | null;
   payment_plan: string; total_paise: number; paid_paise: number; status: string; created_at: string;
   payment_env?: string | null; email_status?: string | null; email_error?: string | null;
 };
@@ -140,13 +140,18 @@ export function Store({ tab, days, refreshed, filter }: { tab: StoreTab; days: n
   if (!d) return <div className="center muted">Loading store…</div>;
 
   const only = filter.kind === "product";
-  const sold = (name: string | null) => !only || name === filter.name;
+  if (filter.kind === "unavailable" || filter.kind === "business") return <p className="alert">No store checkout scope for this selection.</p>;
+  const sold = (id: string | null | undefined) => !only || id === filter.id;
+  const orders = d.orders.filter(o=>isTest(o)===(env==="test") && sold(o.product_id));
+  const orderIds = new Set(orders.map(o=>o.id));
+  const tx = d.tx.filter(t=>isTest(t)===(env==="test") && (!only || t.product_id===filter.id || (t.product_id==null && t.order_id!=null && orderIds.has(t.order_id))));
   // Live and test payments are never mixed: every page sees one or the other. The product selector narrows both.
   const view: Data = {
     ...d,
-    tx: d.tx.filter((t) => isTest(t) === (env === "test") && sold(t.product_name)),
-    orders: d.orders.filter((o) => isTest(o) === (env === "test") && sold(o.product_name)),
-    refunds: d.refunds.filter((r) => isTest(r) === (env === "test")),
+    tx, orders,
+    items: d.items.filter(i=>orderIds.has(i.order_id)),
+    downloads: d.downloads.filter(i=>orderIds.has(i.order_id)),
+    refunds: d.refunds.filter(r=>isTest(r)===(env==="test") && (!only || (r.order_id!=null && orderIds.has(r.order_id)))),
     products: only ? d.products.filter((p) => p.id === filter.id) : d.products,
   };
   const ctx = { d: view, reload, say: setToast };
@@ -163,6 +168,7 @@ export function Store({ tab, days, refreshed, filter }: { tab: StoreTab; days: n
         <a className="btn" href={STORE_BASE} target="_blank" rel="noreferrer">Open store<Icon name="external" size={14} /></a>
       </div>}
       {env === "test" && MONEY_TABS.includes(tab) && <div className="alert info">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
+      {only && MONEY_TABS.includes(tab) && <p className="muted small">Main-product orders and UUID-linked transactions only. Order totals can include add-ons; use Revenue for item-level allocation. Unmapped historical payments are excluded.</p>}
       {tab === "sales" && env === "live" && <StoreTiles d={view} days={days} />}
       {tab === "sales" && <Sales {...ctx} />}
       {tab === "orders" && <Orders {...ctx} />}
@@ -730,3 +736,4 @@ function OfferForm({ d, reload, say }: Ctx) {
     </Card>
   );
 }
+
