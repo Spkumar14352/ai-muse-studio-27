@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { PRODUCTS, type Profile } from "./marketing-profile";
 import { buildCalendar, CHANNELS, estimateCost, istDate, ownerObservation, type Channel, type Evidence, type ResearchReport, validDate } from "./campaign-intelligence";
 
+import { MarketingPilot } from "./MarketingPilot";
 import { CreativeStudio } from "./CreativeStudio";
 
 type LoadReports = (signal: AbortSignal) => Promise<ResearchReport[]>;
@@ -128,6 +129,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
       <button className="primary" disabled={!calendar.length} onClick={exportPlan}>Export draft plan (.json)</button>
       <p className="muted small">The calendar and observations are session-only until exported. Nothing is queued, approved or published.</p>
     </section>
+    {calendar.length > 0 && <MarketingPilot key={kitId + ":" + revision + ":" + start + ":" + channels.join(",")} profile={profile} kitId={kitId} revision={revision} start={start} channels={channels} />}
     {calendar.length > 0 && <CreativeStudio key={kitId + ":" + revision} profile={profile} calendar={calendar} kitId={kitId} revision={revision} />}
   </>;
 }
