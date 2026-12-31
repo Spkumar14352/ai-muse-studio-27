@@ -1,3 +1,4 @@
+import { MarketingPublish } from "./MarketingPublish";
 import { useEffect, useRef, useState } from "react";
 import { PLATFORM, type DryRun } from "./marketing-schedule";
 import type { Packet } from "./marketing-approval";
@@ -41,7 +42,7 @@ export function MarketingSchedule({api}:{api:Api}){
   }
   const sorted=[...items].sort((a,b)=>(a.record?.dueAt??a.packet?.scheduledAt??"").localeCompare(b.record?.dueAt??b.packet?.scheduledAt??""));
   return <section className="card">
-    <header><div><h2>Publishing queue</h2><p className="muted small">Dry-run only · No real posting or external provider calls.</p></div><span className="badge">Simulation</span></header>
+    <header><div><h2>Publishing queue</h2><p className="muted small">Simulation queue · Controlled live publishing is separate and disabled by default.</p></div><span className="badge">Simulation</span></header>
     <p className="small">Worker configuration: {workerEnabled?"Enabled (scheduler must be configured separately)":"Paused / not configured"}. Individual reels must opt in. Refresh to see latest results.</p>
     <p className="muted small">Recent queue: {items.filter(i=>!i.stale&&i.record?.automatic).length} automatic · {items.filter(i=>i.record?.status==="simulated").length} simulated · {items.filter(i=>i.record?.status==="blocked").length} blocked · {items.filter(i=>i.record?.status==="blocked"&&i.record.attempts>=5).length} attempts exhausted.</p>
     <div className="controls"><button disabled={busy||loading} onClick={()=>{setMessage("");setReload(n=>n+1);}}>Refresh queue</button></div>
@@ -70,6 +71,7 @@ export function MarketingSchedule({api}:{api:Api}){
           <div className="controls">{record.automatic?<button disabled={busy||loading} onClick={()=>void action(item,"schedule-auto-disable")}>Pause automatic dry-run</button>:canAutoEnable?<button disabled={busy||loading} onClick={()=>void action(item,"schedule-auto-enable")}>Enable automatic dry-run</button>:null}</div>
           <details><summary>Dry-run history ({record.history.length})</summary><ul>{[...record.history].reverse().map(e=><li key={e.revision}>{ist(e.at)} · {e.action} · {e.message}</li>)}</ul></details>
         </>}
+        {record&&<MarketingPublish api={api} jobId={item.id} reviewRevision={item.reviewRevision} record={record} packet={item.packet} stale={item.stale}/>}
         {canCreate&&<fieldset disabled={busy||loading} style={{display:"grid",gap:8,padding:10,minWidth:0,border:"1px solid var(--border,#7775)"}}>
           <legend>Select exact destinations</legend>
           {item.channels.map(channel=><label key={channel}>{LABEL[channel]}<select value={chosen[item.id]?.[channel]??""} onChange={e=>setChosen(prev=>({...prev,[item.id]:{...prev[item.id],[channel]:e.target.value}}))}>

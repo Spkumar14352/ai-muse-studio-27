@@ -1,3 +1,4 @@
+import { marketingPublish } from "./marketing-publish.server.ts";
 import { createHash } from "node:crypto";
 import { inspectAcceptance } from "./marketing-acceptance.server.ts";
 import { performanceRevisionGuard } from "./performance-guard.server.ts";
@@ -16,7 +17,7 @@ type Job={id:string;project_id:string;manifest:unknown;status:string;output_path
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>[k,canonical(x)])):v;
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(canonical(v))).digest("hex");
-const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;delete copy.hq_performance;return copy;};
+const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;delete copy.hq_performance;delete copy.hq_publication;return copy;};
 function outputMatches(j:Job,owner:string):boolean{
   return UUID.test(owner)&&UUID.test(j.id)&&UUID.test(j.project_id)&&typeof j.lease_id==="string"&&UUID.test(j.lease_id)&&!!j.completed_at&&j.status==="completed"&&j.output_path===owner+"/"+j.id+"/"+j.lease_id+".mp4"&&isMarketingManifest(j.manifest,owner,j.project_id);
 }
@@ -83,6 +84,7 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
     return (objects??[]).some((o:{name:string;metadata?:{size?:number;mimetype?:string}})=>o.name===job.lease_id+".mp4"&&Number(o.metadata?.size)===Number(obj(job.output_metadata).bytes)&&o.metadata?.mimetype==="video/mp4");
   };
   if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists,execution);
+  if(typeof action==="string"&&action.startsWith("approval-publish-"))return marketingPublish(db,owner,body,job,current,context,objectExists,execution);
   if(action==="approval-acceptance"){
     const report=await inspectAcceptance({jobId:job.id,review:current,dryRun:obj(job.output_metadata).hq_dry_run,validateSource:context,objectExists,
       destinationsCurrent:record=>current?storedDestinationsCurrent(db,owner,record,current):Promise.resolve(false)});
