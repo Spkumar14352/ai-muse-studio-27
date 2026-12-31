@@ -4,17 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="theme-color" content="#0a111c" />
+    <meta name="theme-color" content="#0b1120" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>ProdXStore HQ</title>
+    <title>ProdX HQ</title>
     <script>
       // Apply the saved theme before first paint, so light mode never flashes dark.
-      try { document.documentElement.dataset.theme = localStorage.getItem("hq-theme") === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }
-      if (document.documentElement.dataset.theme === "light") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f4f7fb");
+      (function () {
+        var t = "dark";
+        try { t = localStorage.getItem("hq-theme") || "dark"; } catch (e) {}
+        if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
+        if (t === "light") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f1f5f9");
+      })();
     </script>
   </head>
   <body>

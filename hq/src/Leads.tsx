@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { ago, count } from "./format";
+import { waNumber } from "./follow-up";
 import { Icon } from "./icons";
 
 type Lead = {
@@ -18,12 +19,6 @@ type Lead = {
 
 const LANG: Record<string, string> = { en: "English", te: "Telugu", hi: "Hindi", other: "Other" };
 const PAGE = 1000;
-
-/** wa.me needs the country code; a bare 10-digit number is treated as Indian (+91). */
-function waNumber(raw: string): string {
-  const d = raw.replace(/\D/g, "");
-  return d.length === 10 ? `91${d}` : d;
-}
 
 function csvCell(v: unknown): string {
   const s = v == null ? "" : String(v);
@@ -152,7 +147,7 @@ export function LeadsCard({ days }: { days: number }) {
                     <td>
                       <a href={`mailto:${l.email}`}>{l.email}</a>
                     </td>
-                    <td>{l.whatsapp ? <a href={`https://wa.me/${waNumber(l.whatsapp)}`} target="_blank" rel="noreferrer">{l.whatsapp}</a> : "—"}</td>
+                    <td>{waNumber(l.whatsapp) ? <a href={`https://wa.me/${waNumber(l.whatsapp)}`} target="_blank" rel="noreferrer">{l.whatsapp}</a> : l.whatsapp ?? "—"}</td>
                     <td>{LANG[l.language] ?? l.language}</td>
                     <td>{l.utm?.utm_source || "direct"}</td>
                     <td>{ago(l.created_at)}</td>

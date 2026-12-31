@@ -3,15 +3,23 @@
 Owner-only dashboard for CreatorFlow AI **and the ProdXStore store**, deployed
 separately from the app at `hq.prodxstore.com`.
 
-- **Sections:** `/` CreatorFlow AI metrics · `/store` ProdXStore store (sales, orders with add-ons,
-  delivery tracking, customers, products shown on prodxstore.com, reviews, contact messages,
-  newsletter, offer banner; Live/Test switch) · `/portfolio` every ProdX business (server-side
-  totals, ledger, costs & ad spend, business registry) · `/reports` daily Telegram report and alerts.
-- **Layout:** sidebar on desktop, bottom bar on phones. `/` has three views: Overview, Customers (`?view=customers`),
-  System health (`?view=health`). Ctrl/⌘ K opens the command menu. Dark and light themes, saved per device.
+- **Modules:** Overview, Commerce, Marketing, Publishing, Analytics, Automation, System. The sidebar, page tabs,
+  phone menu, Ctrl/⌘ K menu and URLs all come from `src/nav.ts`. Old links (`/store?tab=…`, `/portfolio`,
+  `/reports`, `/marketing`, `/?view=…`) still open the right page.
+- **Product selector:** `src/product-scope.ts` says where each product's sales are recorded. A product with no
+  source shows "No sales source", never ₹0. Store products are matched by name.
+- **Follow-ups:** `src/follow-up.ts` holds who to contact and the messages. Buttons open WhatsApp or the mail app
+  with the text ready; HQ sends nothing. "Followed up" marks are saved on that device only.
+- **Marketing** pages share one plan and stay loaded once opened, so an unsaved brief survives visiting other pages.
+- Telegram actions call the CreatorFlow server (`VITE_CF_API_URL`, default
+  `https://creatorflowai.prodxstore.com`) at `/api/hq/reports`; the bot token stays there.
+  See `docs/hq-portfolio/README.md`.
+- Store data lives in the `pxs_*` tables (admin-only via RLS); checkout runs at
+  `pay.prodxstore.com` through the `pxs-checkout` and `pxs-razorpay-webhook` edge functions
+  (`supabase/functions/`).
 - **Needs you:** the action queue on the overview, ranked in `src/needs-you.ts` from numbers `hq_metrics` already returns.
-- **Styling:** all colours are tokens at the top of `src/styles.css`. Sky blue is for the brand and primary actions,
-  green/amber/red for status, blue/rust for chart series.
+- **Styling:** all colours are tokens at the top of `src/styles.css`. Indigo is for the brand and primary actions,
+  green/amber/red for status, indigo/rust for chart series.
 - **All revenue** strip at the top comes from `hq_portfolio` (server-side, de-duplicated, live only).
 - Telegram actions call the CreatorFlow server (`VITE_CF_API_URL`, default
   `https://creatorflowai.prodxstore.com`) at `/api/hq/reports`; the bot token stays there.

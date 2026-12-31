@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { ago, count, rupees } from "./format";
+import type { SalesFilter } from "./product-scope";
 import { Icon, type IconName } from "./icons";
 
 export const CHECKOUT_BASE = "https://pay.prodxstore.com";
@@ -49,11 +50,8 @@ type Data = {
 };
 const EMPTY_OFFER: Offer = { enabled: false, label: "", text: "", link_url: "", link_label: "", countdown_minutes: 60 };
 
-const TABS = [
-  ["sales", "Sales", "bag"], ["orders", "Orders", "orders"], ["delivery", "Delivery", "delivery"], ["customers", "Customers", "users"], ["products", "Products", "product"], ["reviews", "Reviews", "star"],
-  ["messages", "Messages", "message"], ["subscribers", "Subscribers", "mail"], ["offer", "Offer banner", "banner"],
-] as const;
-type Tab = (typeof TABS)[number][0];
+export type StoreTab = "sales" | "orders" | "delivery" | "customers" | "products" | "reviews" | "messages" | "subscribers" | "offer";
+const MONEY_TABS: StoreTab[] = ["sales", "orders", "delivery", "customers"];
 
 // ---------- helpers ----------
 const paise = (p: number | null | undefined, cur = "INR") =>
@@ -119,9 +117,8 @@ async function loadData(): Promise<Data> {
 // ---------- shell ----------
 const isTest = (x: { payment_env?: string | null }) => x.payment_env === "test";
 
-export function Store({ days, refreshed }: { days: number; refreshed?: string }) {
+export function Store({ tab, days, refreshed, filter }: { tab: StoreTab; days: number; refreshed?: string; filter: SalesFilter }) {
   const [env, setEnv] = useState<"live" | "test">("live");
-  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get("tab") as Tab) || "sales");
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -139,44 +136,34 @@ export function Store({ days, refreshed }: { days: number; refreshed?: string })
   }, [refreshed, reload]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2200); return () => clearTimeout(t); }, [toast]);
 
-  const pick = (t: Tab) => {
-    setTab(t);
-    const u = new URL(location.href); u.searchParams.set("tab", t); history.replaceState(null, "", u);
-  };
-
   if (error) return <div className="alert">Couldn't load the store: {error}</div>;
   if (!d) return <div className="center muted">Loading store…</div>;
 
-  const pendingReviews = d.reviews.filter((r) => r.status === "pending").length;
-  const openMsgs = d.messages.filter((m) => !m.resolved).length;
-  const badge = (t: Tab) => (t === "reviews" && pendingReviews ? pendingReviews : t === "messages" && openMsgs ? openMsgs : 0);
-  // Live and test payments are never mixed: every tab below sees one or the other.
+  const only = filter.kind === "product";
+  const sold = (name: string | null) => !only || name === filter.name;
+  // Live and test payments are never mixed: every page sees one or the other. The product selector narrows both.
   const view: Data = {
     ...d,
-    tx: d.tx.filter((t) => isTest(t) === (env === "test")),
-    orders: d.orders.filter((o) => isTest(o) === (env === "test")),
+    tx: d.tx.filter((t) => isTest(t) === (env === "test") && sold(t.product_name)),
+    orders: d.orders.filter((o) => isTest(o) === (env === "test") && sold(o.product_name)),
     refunds: d.refunds.filter((r) => isTest(r) === (env === "test")),
+    products: only ? d.products.filter((p) => p.id === filter.id) : d.products,
   };
   const ctx = { d: view, reload, say: setToast };
 
   return (
     <main className="grid">
-      {env === "live" ? <StoreTiles d={view} days={days} /> : <div className="alert info">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
-      <nav className="subtabs" aria-label="Store sections">
-        {TABS.map(([k, label, icon]) => (
-          <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => pick(k)}>
-            <Icon name={icon} size={15} />{label}{badge(k) ? <span className="badge warn">{badge(k)}</span> : null}
-          </button>
-        ))}
-        <span className="grow" />
+      {MONEY_TABS.includes(tab) && <div className="page-tools">
         <div className="seg" role="group" aria-label="Payments">
           <button className={env === "live" ? "on" : ""} aria-pressed={env === "live"} onClick={() => setEnv("live")}>Live</button>
           <button className={env === "test" ? "on" : ""} aria-pressed={env === "test"} onClick={() => setEnv("test")}>
             Test{d.tx.some(isTest) ? ` (${d.tx.filter(isTest).length})` : ""}
           </button>
         </div>
-        <a className="icon-link" href={STORE_BASE} target="_blank" rel="noreferrer" aria-label="Open prodxstore.com" title="Open prodxstore.com"><Icon name="external" size={16} /></a>
-      </nav>
+        <a className="btn" href={STORE_BASE} target="_blank" rel="noreferrer">Open store<Icon name="external" size={14} /></a>
+      </div>}
+      {env === "test" && MONEY_TABS.includes(tab) && <div className="alert info">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
+      {tab === "sales" && env === "live" && <StoreTiles d={view} days={days} />}
       {tab === "sales" && <Sales {...ctx} />}
       {tab === "orders" && <Orders {...ctx} />}
       {tab === "delivery" && <Delivery {...ctx} />}
@@ -307,7 +294,7 @@ function Sales({ d }: Ctx) {
       t.fee_paise != null ? t.fee_paise / 100 : "", t.status, t.razorpay_payment_id, t.paid_at]),
   ]);
   return (
-    <Card icon="bag" title="Sales" sub="Every payment through pay.prodxstore.com, plus other Razorpay payments" right={
+    <Card icon="card" title="Payments" sub="Every payment through pay.prodxstore.com, plus other Razorpay payments" right={
       <div className="controls">
         <Search q={q} setQ={setQ} placeholder="Name, email, invoice, product…" />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">

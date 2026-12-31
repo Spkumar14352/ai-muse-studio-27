@@ -1,9 +1,9 @@
 {
-  "name": "ProdXStore HQ",
+  "name": "ProdX HQ",
   "short_name": "ProdX HQ",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a111c",
-  "theme_color": "#0a111c",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }
