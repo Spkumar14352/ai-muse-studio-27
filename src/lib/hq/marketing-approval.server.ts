@@ -1,3 +1,4 @@
+import { marketingCampaignMeasurement } from "./marketing-campaign.server.ts";
 import { marketingPublish } from "./marketing-publish.server.ts";
 import { createHash } from "node:crypto";
 import { inspectAcceptance } from "./marketing-acceptance.server.ts";
@@ -17,7 +18,7 @@ type Job={id:string;project_id:string;manifest:unknown;status:string;output_path
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>[k,canonical(x)])):v;
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(canonical(v))).digest("hex");
-const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;delete copy.hq_performance;delete copy.hq_publication;return copy;};
+const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;delete copy.hq_performance;delete copy.hq_publication;delete copy.hq_campaign_measurement;return copy;};
 function outputMatches(j:Job,owner:string):boolean{
   return UUID.test(owner)&&UUID.test(j.id)&&UUID.test(j.project_id)&&typeof j.lease_id==="string"&&UUID.test(j.lease_id)&&!!j.completed_at&&j.status==="completed"&&j.output_path===owner+"/"+j.id+"/"+j.lease_id+".mp4"&&isMarketingManifest(j.manifest,owner,j.project_id);
 }
@@ -76,7 +77,7 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
     // The project plan is an editable source, not authority; freeze its fingerprint at first submit.
     if(current&&!sameBinding(current.binding,binding))throw new Error("Render source changed after review; create a new render");
     const suggestions:Packet={platforms:plan.channels.map(channel=>({channel,title:plan.selectedHook.text.slice(0,100),caption:plan.caption.slice(0,1800),hashtags:[]})),scheduledAt:null};
-    return {binding,suggestions,summary:{product:PRODUCTS[plan.productKey],release:plan.release,language:plan.language,selectedFact:plan.selectedFact,cta:plan.cta,destination:plan.destination,theme:plan.theme,calendarDate:plan.calendarDate}};
+    return {binding,suggestions,summary:{product:PRODUCTS[plan.productKey],release:plan.release,goal:plan.goal,language:plan.language,selectedFact:plan.selectedFact,cta:plan.cta,destination:plan.destination,theme:plan.theme,calendarDate:plan.calendarDate}};
   };
   const objectExists=async()=>{
     const {data:objects,error:storageError}=await db.storage.from("professional-renders").list(owner+"/"+job.id,{limit:20});
@@ -85,6 +86,7 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
   };
   if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists,execution);
   if(typeof action==="string"&&action.startsWith("approval-publish-"))return marketingPublish(db,owner,body,job,current,context,objectExists,execution);
+  if(action==="approval-campaign-record"||action==="approval-campaign-remove")return marketingCampaignMeasurement(db,owner,body,job,current,context,objectExists,execution);
   if(action==="approval-acceptance"){
     const report=await inspectAcceptance({jobId:job.id,review:current,dryRun:obj(job.output_metadata).hq_dry_run,validateSource:context,objectExists,
       destinationsCurrent:record=>current?storedDestinationsCurrent(db,owner,record,current):Promise.resolve(false)});
