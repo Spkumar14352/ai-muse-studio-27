@@ -10,6 +10,8 @@ import { REQUIRED_SCOPES } from "../../src/lib/hq/social-account-probe.server.ts
 import { type DryRun, canAutoRun, retryDelayMs } from "../src/marketing-schedule.ts";
 import { runDryRunWorker } from "../../src/lib/hq/dry-run-worker.server.ts";
 import { authorizeWorker, workerConfiguration } from "../../src/lib/hq/dry-run-worker-config.server.ts";
+import { marketingAnalytics } from "../../src/lib/hq/marketing-analytics.server.ts";
+import { canonicalPost, parseCounts, summarizeAnalytics, type AnalyticsRow, type PerformanceRecord } from "../src/marketing-performance.ts";
 
 const owner="11111111-1111-4111-8111-111111111111",project="22222222-2222-4222-8222-222222222222",jobId="33333333-3333-4333-8333-333333333333",lease="44444444-4444-4444-8444-444444444444",kitId="55555555-5555-4555-8555-555555555555";
 const now=Date.parse("2026-12-30T10:00:00Z");
@@ -66,14 +68,14 @@ function fixture(){
  };
  let storageExists=true;
  const get=(r:Record<string,unknown>,key:string):unknown=>{
-  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
+  const m=key.match(/^output_metadata->(hq_approval|hq_dry_run|hq_performance)(?:->>([A-Za-z]+))?$/);if(!m)return r[key];
   const value=(r.output_metadata as Record<string,unknown>)?.[m[1]]??null;
   return m[2]?String((value as Record<string,unknown>|null)?.[m[2]]??""):value;
  };
  const db={async rpc(_name:string,args:{_user_id:string;_role:string}){return {data:args._user_id===owner&&args._role==="admin",error:null};},from(table:string){
    const predicates:Array<(r:Record<string,unknown>)=>boolean>=[];let patch:Record<string,unknown>|null=null;let max=100;
    const exec=()=>{const found=(tables[table]??[]).filter(r=>predicates.every(p=>p(r))).slice(0,max);if(patch)found.forEach(r=>Object.assign(r,patch));return structuredClone(found);};
-   const q={select(){return q;},eq(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},is(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},in(k:string,v:unknown[]){predicates.push(r=>v.includes(get(r,k)));return q;},lte(k:string,v:string){predicates.push(r=>String(get(r,k))<=v);return q;},order(){return q;},limit(n:number){max=n;return q;},update(p:Record<string,unknown>){patch=p;return q;},async maybeSingle(){return {data:exec()[0]??null,error:null};},then(resolve:(v:unknown)=>unknown){return Promise.resolve({data:exec(),error:null}).then(resolve);}};
+   const q={select(){return q;},eq(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},is(k:string,v:unknown){predicates.push(r=>get(r,k)===v);return q;},in(k:string,v:unknown[]){predicates.push(r=>v.includes(get(r,k)));return q;},lte(k:string,v:string){predicates.push(r=>String(get(r,k))<=v);return q;},gte(k:string,v:string){predicates.push(r=>String(get(r,k))>=v);return q;},order(){return q;},limit(n:number){max=n;return q;},update(p:Record<string,unknown>){patch=p;return q;},async maybeSingle(){return {data:exec()[0]??null,error:null};},then(resolve:(v:unknown)=>unknown){return Promise.resolve({data:exec(),error:null}).then(resolve);}};
    return q;
   },storage:{from(){return {async list(){return {data:storageExists?[{name:lease+".mp4",metadata:{size:1024,mimetype:"video/mp4"}}]:[],error:null};},async createSignedUrl(){return {data:{signedUrl:"https://example.com/fixture.mp4"}};}};}}};
  const catalog={businesses:[{id:"b",name:"Fixture",status:"active"}],products:[]};
@@ -263,3 +265,67 @@ test("M5D worker refuses configured owner without current admin role",()=>withWo
  f.db.rpc=async()=>({data:false,error:null});await assert.rejects(()=>runDryRunWorker(f.db,owner),/not an administrator/);
  assert.equal((f.job.output_metadata.hq_dry_run as DryRun).attempts,0);
 }));
+
+const metrics={views:100,likes:10,comments:2,shares:3,clicks:null};
+const manual={channel:"youtube_shorts",url:"https://youtu.be/ABCDEFGHIJK?utm_source=test",observedAt:null,counts:metrics,attested:true};
+const analyticsRequest={action:"analytics-record",jobId,expectedReviewRevision:2,expectedPerformanceRevision:0,snapshot:manual};
+test("M6 canonical official post URLs, unknown values and invalid counts",()=>{
+ assert.equal(canonicalPost("youtube_shorts",manual.url).postKey,canonicalPost("youtube_shorts","https://www.youtube.com/shorts/ABCDEFGHIJK").postKey);
+ assert.throws(()=>canonicalPost("youtube_shorts","https://youtube.com.evil.example/shorts/ABCDEFGHIJK"));
+ assert.throws(()=>canonicalPost("instagram_reels","https://www.youtube.com/shorts/ABCDEFGHIJK"));
+ assert.deepEqual(parseCounts(metrics),metrics);
+ assert.throws(()=>parseCounts({...metrics,views:-1}));
+ assert.throws(()=>parseCounts({...metrics,likes:1.2}));
+ assert.throws(()=>parseCounts({views:null,likes:null,comments:null,shares:null,clicks:null}));
+});
+test("M6 report requires owned approved reel, attestation and supported channel",async()=>{
+ const f=fixture();
+ const call=(body:Record<string,unknown>,actor=owner)=>marketingAnalytics(f.db,actor,body);
+ assert.equal((await call({...analyticsRequest,expectedReviewRevision:0})).status,409);
+ await approveFixture(f);
+ assert.equal((await call(analyticsRequest,project)).status,404);
+ assert.equal((await call({...analyticsRequest,snapshot:{...manual,attested:false}})).status,409);
+ assert.equal((await call({...analyticsRequest,snapshot:{...manual,channel:"facebook_reels",url:"https://www.facebook.com/reel/123456"}})).status,409);
+ assert.equal((await call({...analyticsRequest,snapshot:{...manual,observedAt:new Date(Date.now()+3600000).toISOString()}})).status,409);
+ const res=await call(analyticsRequest);assert.equal(res.status,200);
+ const record=f.job.output_metadata.hq_performance as PerformanceRecord;
+ assert.equal(record.entries[0].source,"manual");assert.equal(record.entries[0].counts.clicks,null);assert.equal(record.entries[0].approvalRevision,2);
+ assert.equal((await call({...analyticsRequest,expectedPerformanceRevision:1,snapshot:{...manual,url:"https://youtu.be/ZYXWVUTSRQP"}})).status,409);
+ assert.equal((await call({action:"analytics-remove",jobId,expectedReviewRevision:2,expectedPerformanceRevision:1,channel:"youtube_shorts"})).status,200);
+ assert.equal((f.job.output_metadata.hq_performance as PerformanceRecord).entries.length,0);
+});
+test("M6 concurrent metric writes and approval changes preserve journals",async()=>{
+ const f=fixture();await approveFixture(f);
+ const call=(body:Record<string,unknown>)=>marketingAnalytics(f.db,owner,body);
+ const results=await Promise.all([call(analyticsRequest),call(analyticsRequest)]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+ const race=await Promise.all([call({...analyticsRequest,expectedPerformanceRevision:1}),f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Changed"})]);
+ assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+ assert.equal(f.job.output_metadata.width,1080);
+ assert.ok(f.job.output_metadata.hq_approval);assert.ok(f.job.output_metadata.hq_performance);
+});
+test("M6 concurrent dry-run execution and metrics preserve both protected records",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);assert.equal((await f.call(queueRequest)).status,200);
+ const results=await Promise.all([marketingAnalytics(f.db,owner,analyticsRequest),f.call(runRequest)]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+ if(!f.job.output_metadata.hq_performance)assert.equal((await marketingAnalytics(f.db,owner,analyticsRequest)).status,200);
+ if((f.job.output_metadata.hq_dry_run as DryRun).status!=="simulated")assert.equal((await f.call(runRequest)).status,200);
+ assert.equal((f.job.output_metadata.hq_dry_run as DryRun).status,"simulated");assert.ok(f.job.output_metadata.hq_performance);
+}));
+test("M6 analytics isolates simulation from reported metrics, deduplicates entire cohort",async()=>{
+ const f=fixture();await approveFixture(f);
+ f.job.completed_at=new Date(Date.now()-86400000).toISOString();
+ // Fixture approval binding matches changed completion time for window testing.
+ (f.job.output_metadata.hq_approval as Review).binding.completedAt=f.job.completed_at;
+ const result=await marketingAnalytics(f.db,owner,{action:"analytics-list",days:90});
+ assert.equal(result.status,200);const rows=(result.body as {rows:AnalyticsRow[]}).rows;assert.equal(rows.length,1);
+ const empty=summarizeAnalytics(rows);assert.equal(empty.platform[0].counts.views.value,null);assert.equal(empty.operational.approved,1);
+ assert.equal((await marketingAnalytics(f.db,project,{action:"analytics-list",days:90})).status,200);
+ assert.equal((await marketingAnalytics(f.db,owner,{action:"analytics-list",days:999})).status,400);
+ assert.equal((await marketingAnalytics(f.db,owner,analyticsRequest)).status,200);
+ const current=(await marketingAnalytics(f.db,owner,{action:"analytics-list",days:90})).body as {rows:AnalyticsRow[]};
+ const summary=summarizeAnalytics(current.rows);
+ assert.equal(summary.platform[0].counts.views.value,100);assert.equal(summary.platform[0].counts.clicks.value,null);assert.equal(summary.platform[0].interactionsPerView,15);
+ const duplicate={...current.rows[0],id:"duplicate"};
+ const deduped=summarizeAnalytics(current.rows,[...current.rows,duplicate]);assert.equal(deduped.platform[0].counts.views.value,null);assert.equal(deduped.duplicatePostKeys,1);
+});

@@ -55,7 +55,12 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const raw = await request.text();
         if (raw.length > 16000) return fail("Request too large", 413);
         const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
-        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel", "schedule-auto-enable", "schedule-auto-disable"].includes(body.action ?? "")) return fail("Unknown action");
+        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel", "schedule-auto-enable", "schedule-auto-disable", "analytics-list", "analytics-record", "analytics-remove"].includes(body.action ?? "")) return fail("Unknown action");
+        if (body.action?.startsWith("analytics-")) {
+          const { marketingAnalytics } = await import("@/lib/hq/marketing-analytics.server");
+          const result = await marketingAnalytics(db, userId, body as Record<string, unknown>);
+          return json(request, result.body, result.status);
+        }
         if (body.action?.startsWith("social-")) {
           const { marketingSocial } = await import("@/lib/hq/marketing-social.server");
           const result = await marketingSocial(db, userId, body as Record<string, unknown>);
@@ -136,6 +141,7 @@ export const Route = createFileRoute("/api/hq/marketing")({
     },
   } },
 });
+
 
 
 
