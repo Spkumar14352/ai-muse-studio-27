@@ -1,3 +1,4 @@
+import { renderEnabled as enabled } from "./marketing-readiness.server";
 import { buildCalendar, CHANNELS, validDate, type Channel } from "../../../hq/src/campaign-intelligence";
 import { buildCreative, type Duration, type Hook } from "../../../hq/src/creative-orchestration";
 import { readProfile, reviewIssues, type Catalog } from "../../../hq/src/marketing-profile";
@@ -8,7 +9,6 @@ const ACTIVE = ["queued","preparing_assets","rendering","encoding","validating",
 type Reply = { body: Record<string,unknown>; status: number };
 const ok = (body: Record<string,unknown> = {}, status=200): Reply => ({body:{ok:true,...body},status});
 const fail = (error:string,status=400): Reply => ({body:{ok:false,error},status});
-const enabled = () => process.env.HQ_MARKETING_RENDER_ENABLED==="true" && process.env.VIDEO_SERVER_RENDER_ENABLED==="true";
 
 // Called only after HQ authentication and admin role verification. All service-role queries are owner scoped.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

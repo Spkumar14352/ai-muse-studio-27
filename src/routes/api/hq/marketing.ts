@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { marketingReadiness, readMarketingBody } from "@/lib/hq/marketing-readiness.server";
 import { getUserIdFromRequest } from "@/lib/route-auth.server";
 import { parseProfile, readProfile, mergeProfile, matchingProduct, type Catalog } from "../../../../hq/src/marketing-profile";
 
@@ -52,10 +53,11 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const db = await core.admin();
         const { data: isAdmin, error: roleError } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
         if (roleError || isAdmin !== true) return fail("Forbidden", 403);
-        const raw = await request.text();
-        if (raw.length > 16000) return fail("Request too large", 413);
-        const body = JSON.parse(raw) as { action?: string; kitId?: string; revision?: string; profile?: unknown } | null;
-        if (!body || !["list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel", "schedule-auto-enable", "schedule-auto-disable", "analytics-list", "analytics-record", "analytics-remove"].includes(body.action ?? "")) return fail("Unknown action");
+        const parsed = await readMarketingBody(request);
+        if (!parsed.ok) return fail(parsed.error, parsed.status);
+        const body = parsed.body as { action?: string; kitId?: string; revision?: string; profile?: unknown };
+        if (typeof body.action !== "string" || !["readiness", "list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel", "schedule-auto-enable", "schedule-auto-disable", "analytics-list", "analytics-record", "analytics-remove"].includes(body.action ?? "")) return fail("Unknown action");
+        if (body.action === "readiness") return json(request, { ok: true, ...marketingReadiness(userId) });
         if (body.action?.startsWith("analytics-")) {
           const { marketingAnalytics } = await import("@/lib/hq/marketing-analytics.server");
           const result = await marketingAnalytics(db, userId, body as Record<string, unknown>);

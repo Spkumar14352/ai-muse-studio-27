@@ -329,3 +329,22 @@ test("M6 analytics isolates simulation from reported metrics, deduplicates entir
  const duplicate={...current.rows[0],id:"duplicate"};
  const deduped=summarizeAnalytics(current.rows,[...current.rows,duplicate]);assert.equal(deduped.platform[0].counts.views.value,null);assert.equal(deduped.duplicatePostKeys,1);
 });
+
+test("M7 offline pilot approves, simulates once, reports no external metrics and never uses fetch",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);
+ const savedFetch=globalThis.fetch;let networkCalls=0;
+ globalThis.fetch=async()=>{networkCalls++;throw new Error("Network disabled in pilot");};
+ try {
+  assert.equal((await f.call(queueRequest)).status,409);
+  await approveFixture(f);
+  assert.equal((await f.call(queueRequest)).status,200);
+  assert.equal((await f.call(runRequest)).status,200);
+  assert.equal((await f.call(runRequest)).status,409);
+  const rec=f.job.output_metadata.hq_dry_run as DryRun;
+  assert.equal(rec.mode,"dry-run");assert.equal(rec.status,"simulated");assert.equal(rec.attempts,1);
+  assert.equal(f.job.output_metadata.hq_performance,undefined);
+  assert.equal(f.tables.scheduled_posts,undefined);
+  assert.equal((await marketingAnalytics(f.db,owner,{action:"analytics-list",days:90})).status,200);
+  assert.equal(networkCalls,0);
+ } finally {globalThis.fetch=savedFetch;}
+}));
