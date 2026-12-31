@@ -33,6 +33,10 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - HQ rendering integration: existing private upload + project reservation + durable worker queue, gated by explicit HQ/server flags; 1080p portrait MP4, optional owned narration, render history, cancel/retry/status. No paid provider calls or deployment. See [M4](../../docs/MARKETING_AUTOMATION_M4.md).
 - 24/24 native fixtures and actual local FFmpeg 30s/1080x1920/30fps silent synthetic smoke passed. Hosted Supabase/worker, full build and paid AI orchestration pending; M3 both Vercel previews passed before M4.
 
+## HQ YouTube connection status (2026-12-31)
+- HQ no longer says "Reconnect required" just because YouTube's one-hour token expired. It shows that only when renewal is impossible or Google rejects it. Verify renews in memory and stores nothing. Scheduling and publishing keep the strict check.
+- Evidence: typecheck, 162 app tests, hq tests incl. 5 new. Pending: check on the live connection, code review.
+
 ## HQ icons (2026-12-31)
 - UI only, `hq/`: Lucide icons (same set as the main app) on card titles, tabs, action buttons, today's figures and publishing platforms. Social accounts page rebuilt with platform marks and coloured status badges. New free dependency in hq: `lucide-react`.
 - Evidence: hq build passes, 104/104 hq tests, all pages checked at desktop and phone widths with sample data. Pending: owner check, code review.
