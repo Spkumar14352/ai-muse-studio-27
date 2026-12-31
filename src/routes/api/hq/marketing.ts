@@ -43,6 +43,18 @@ export const Route = createFileRoute("/api/hq/marketing")({
         "Access-Control-Allow-Headers": "authorization, content-type", Vary: "Origin",
       } : {} });
     },
+    // Dedicated machine-readable report only. Separate secret and role check; it cannot invoke POST actions.
+    GET: async ({ request }) => {
+      if(request.headers.has("origin")||new URL(request.url).search) return json(request,{ok:false,error:"Forbidden"},403);
+      try {
+        const {reportOwner,getDailyPilotReport}=await import("@/lib/hq/daily-pilot-report.server");
+        const owner=reportOwner(request.headers.get("authorization"));
+        if(!owner)return json(request,{ok:false,error:"Unauthorized"},401);
+        const core=await import("@/lib/agents/core.server");
+        const result=await getDailyPilotReport(await core.admin(),owner);
+        return json(request,result.body,result.status);
+      } catch { return json(request,{ok:false,error:"Daily report unavailable"},503); }
+    },
     POST: async ({ request }) => {
       const fail = (error: string, status = 400) => json(request, { ok: false, error }, status);
       if (request.headers.has("origin") && !allowedOrigin(request)) return fail("Origin not allowed", 403);
@@ -56,7 +68,12 @@ export const Route = createFileRoute("/api/hq/marketing")({
         const parsed = await readMarketingBody(request);
         if (!parsed.ok) return fail(parsed.error, parsed.status);
         const body = parsed.body as { action?: string; kitId?: string; revision?: string; profile?: unknown };
-        if (typeof body.action !== "string" || !["readiness", "list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-acceptance", "approval-campaign-record", "approval-campaign-remove", "approval-publish-status", "approval-publish-start", "approval-publish-continue", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel", "schedule-auto-enable", "schedule-auto-disable", "analytics-list", "analytics-record", "analytics-remove"].includes(body.action ?? "")) return fail("Unknown action");
+        if (typeof body.action !== "string" || !["readiness", "list", "save", "research", "render-availability", "render-list", "render-submit", "render-status", "render-cancel", "render-retry", "media-quote", "media-generate", "media-status", "approval-list", "approval-detail", "approval-acceptance", "approval-live-pilot", "pilot-daily-report", "approval-campaign-record", "approval-campaign-remove", "approval-publish-status", "approval-publish-start", "approval-publish-continue", "approval-submit", "approval-approve", "approval-request-changes", "approval-reject", "approval-revoke", "social-list", "social-verify", "schedule-list", "schedule-options", "schedule-create", "schedule-run", "schedule-cancel", "schedule-auto-enable", "schedule-auto-disable", "analytics-list", "analytics-record", "analytics-remove"].includes(body.action ?? "")) return fail("Unknown action");
+        if(body.action==="pilot-daily-report"){
+          const {getDailyPilotReport}=await import("@/lib/hq/daily-pilot-report.server");
+          const result=await getDailyPilotReport(db,userId);
+          return json(request,result.body,result.status);
+        }
         if (body.action === "readiness") return json(request, { ok: true, ...marketingReadiness(userId) });
         if (body.action?.startsWith("analytics-")) {
           const { marketingAnalytics } = await import("@/lib/hq/marketing-analytics.server");

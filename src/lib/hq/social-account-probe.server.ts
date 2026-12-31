@@ -24,7 +24,7 @@ const object = (v: unknown): Json => v && typeof v === "object" ? v as Json : {}
 const array = (v: unknown): Json[] => Array.isArray(v) ? v.map(object) : [];
 export async function probeAccount(
   platform: SocialPlatform, accountId: string, accessToken: string,
-  recordedScopes: string[], scopeSource: unknown, graph: string, fetcher: typeof fetch = fetch,
+  recordedScopes: string[], scopeSource: unknown, graph: string, fetcher: typeof fetch = fetch, strictYoutube = false,
 ): Promise<Result> {
   // Only fixed official endpoints. Never follow pagination URLs or redirects from an API response.
   const read = async (url: string) => {
@@ -39,6 +39,7 @@ export async function probeAccount(
       const payload = await read("https://www.googleapis.com/youtube/v3/channels?part=id&mine=true&maxResults=50");
       if (!Array.isArray(payload.items)) return result("unknown", "Unexpected channel response");
       if (!array(payload.items).some(c => c.id === accountId)) return result(payload.nextPageToken ? "unknown" : "reconnect", "Selected channel was not found in the returned accounts");
+      if (strictYoutube && (payload.nextPageToken || payload.items.length !== 1)) return result("unknown", "Token must identify exactly one approved YouTube channel.");
       // The channels endpoint proves read access, not upload authorization. Never claim upload verified.
       const missing = missingScopes(platform, recordedScopes);
       if (scopeSource !== "provider-response" || missing.length) {
@@ -64,3 +65,4 @@ export async function probeAccount(
       : result("unknown", "Provider verification unavailable. Try again later.");
   }
 }
+

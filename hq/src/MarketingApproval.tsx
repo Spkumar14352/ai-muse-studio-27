@@ -76,7 +76,7 @@ export function MarketingApproval(){
   const visible=items.filter(i=>filter==="all"||i.status===filter);
   const planned=items.filter(i=>i.status==="approved"&&i.scheduledAt).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!));
   return <section className="card">
-    <header><div><h2>Reel approvals</h2><p className="muted small">Review completed owned renders, save platform copy, approve a specific output, or request changes. No publishing or social API calls.</p></div><button disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh queue</button></header>
+    <header><div><h2>Reel approvals</h2><p className="muted small">Review completed owned renders, save platform copy, approve a specific output, or request changes. No publishing from approval; the optional live check is read-only.</p></div><button disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh queue</button></header>
     <div className="controls"><label>Filter <select value={filter} onChange={e=>setFilter(e.target.value)}>{["all","unreviewed","pending_review","approved","changes_requested","rejected","revoked","invalid"].map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select></label></div>
     <p className="muted small">Showing recent completed renders (up to 50). {items.filter(i=>i.status==="pending_review").length} pending · {items.filter(i=>i.status==="approved").length} approved</p>
     {!visible.length&&<p className="muted small">No completed renders match this filter.</p>}
@@ -94,7 +94,7 @@ export function MarketingApproval(){
           <p className="muted small">Preview links expire. Reload review to refresh the link. Technical metadata is not a publishing approval.</p>
         </div>
       </div>
-      <MarketingAcceptance key={detail.jobId + ":" + (current?.revision??0)} jobId={detail.jobId} api={api} disabled={busy||dirty} />
+      <MarketingAcceptance key={detail.jobId + ":" + (current?.revision??0)} jobId={detail.jobId} api={api} disabled={busy||dirty} channels={current?.packet.platforms.map(p=>p.channel)??[]} />
       <fieldset disabled={busy||!canEdit} style={{border:"1px solid var(--border,#7775)",padding:12,margin:"12px 0",minWidth:0,display:"grid",gap:10}}>
         <legend>Platform publishing packet</legend>
         <p className="muted small">Select targets and edit copy. Titles are internal labels where a platform does not support titles.</p>

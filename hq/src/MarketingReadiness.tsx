@@ -1,7 +1,10 @@
+import type { Channel } from "./campaign-intelligence";
+import { channelLabels } from "./marketing-operation";
 import { useEffect, useState } from "react";
 
 type Readiness = {
   publishingMode: "dry-run";
+  livePublishingChannels?:Channel[];
   paidMediaEnabled: boolean;
   renderEnabled: boolean;
   backgroundDryRunEnabled: boolean;
@@ -27,7 +30,7 @@ export function MarketingReadiness({ api }: { api: Api }) {
     {error && <p className="alert" role="alert">{error}. Configuration is unknown; do not assume availability.</p>}
     {!error && !status && <p role="status">Checking configuration…</p>}
     {status && <ul style={{ display: "grid", gap: 8 }}>
-      <li><b>Publishing:</b> Dry run only — no social posts sent by HQ.</li>
+      <li><b>Publishing:</b> Dry-run queue is simulation-only. Controlled publisher: {status.livePublishingChannels===undefined?"unknown (older API)":status.livePublishingChannels.length?status.livePublishingChannels.map(c=>channelLabels[c]).join(", ")+" enabled, separate manual authorization required":"disabled"}.</li>
       <li><b>Paid AI media:</b> {status.paidMediaEnabled ? "Enabled — explicit quote confirmation still required; use uploads for the free pilot." : "Disabled or not configured — use uploads for the free pilot."}</li>
       <li><b>Render:</b> {status.renderEnabled ? "Enabled in configuration; worker availability unverified." : "Disabled in configuration."}</li>
       <li><b>Background dry run:</b> {status.backgroundDryRunEnabled ? "Enabled for this owner; scheduler delivery unverified." : "Not enabled for this owner; use manual dry runs."}</li>
@@ -37,7 +40,7 @@ export function MarketingReadiness({ api }: { api: Api }) {
         <li>Verify product release status, claims and destination.</li>
         <li>Use owned or licensed media; review the exported reel, audio, captions and CTA.</li>
         <li>Approve the current render, then schedule and run a dry run.</li>
-        <li>Check the simulation outcome; verify external metrics remain unreported. Real posting is outside this pilot.</li>
+        <li>Check the simulation outcome; verify external metrics remain unreported. Live posting is separate and requires explicit authorization.</li>
       </ol>
     </details>
   </section>;
