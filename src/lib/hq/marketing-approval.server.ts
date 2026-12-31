@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { performanceRevisionGuard } from "./performance-guard.server.ts";
 import { approvalDigest, marketingSchedule, scheduleOptions, scheduleRevisionGuard } from "./marketing-schedule.server.ts";
 import { isCurrent, readDryRun } from "../../../hq/src/marketing-schedule.ts";
 import { APPROVAL_CHANNELS, applyReview, reviewState, sameBinding, type Binding, type Decision, type Packet, type Review } from "../../../hq/src/marketing-approval.ts";
@@ -14,7 +15,7 @@ type Job={id:string;project_id:string;manifest:unknown;status:string;output_path
 const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,x])=>[k,canonical(x)])):v;
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(canonical(v))).digest("hex");
-const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;return copy;};
+const technical=(j:Job)=>{const copy={...obj(j.output_metadata)};delete copy.hq_approval;delete copy.hq_dry_run;delete copy.hq_performance;return copy;};
 function outputMatches(j:Job,owner:string):boolean{
   return UUID.test(owner)&&UUID.test(j.id)&&UUID.test(j.project_id)&&typeof j.lease_id==="string"&&UUID.test(j.lease_id)&&!!j.completed_at&&j.status==="completed"&&j.output_path===owner+"/"+j.id+"/"+j.lease_id+".mp4"&&isMarketingManifest(j.manifest,owner,j.project_id);
 }
@@ -112,11 +113,12 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
   let update=db.from("professional_render_jobs").update({output_metadata:{...obj(job.output_metadata),hq_approval:next}})
     .eq("id",job.id).eq("user_id",owner).eq("status","completed").eq("output_path",job.output_path).eq("lease_id",job.lease_id).eq("completed_at",job.completed_at);
   update=current?update.eq("output_metadata->hq_approval->>revision",String(current.revision)):update.is("output_metadata->hq_approval",null);
-  try{update=scheduleRevisionGuard(update,job.output_metadata);}catch{return fail("Invalid protected dry-run record",409);}
+  try{update=performanceRevisionGuard(scheduleRevisionGuard(update,job.output_metadata),job.output_metadata);}catch{return fail("Invalid protected dry-run record",409);}
   const {data:updated,error:writeError}=await update.select("id").maybeSingle();
   if(writeError)return fail("Could not save review; reload before retrying",503);
   if(!updated)return fail("Review changed concurrently; reload before deciding",409);
   return ok({review:next});
 }
+
 
 

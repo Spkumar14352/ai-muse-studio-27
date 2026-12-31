@@ -1,5 +1,6 @@
 // Intentionally does not import any social publishing adapter, credentials or provider client.
 import { createHash } from "node:crypto";
+import { performanceRevisionGuard } from "./performance-guard.server.ts";
 import { advanceDryRun, canAutoRun, createDryRun, isCurrent, toggleAutomation, PLATFORM, readDryRun, requestedDestinations, type Destination, type DryRun } from "../../../hq/src/marketing-schedule.ts";
 import { type Binding, type Review } from "../../../hq/src/marketing-approval.ts";
 import { workerAvailableFor } from "./dry-run-worker-config.server.ts";
@@ -107,11 +108,12 @@ export async function marketingSchedule(db:any,owner:string,body:Record<string,u
     let update=db.from("professional_render_jobs").update({output_metadata:{...obj(job.output_metadata),hq_dry_run:record}})
       .eq("id",job.id).eq("user_id",owner).eq("status","completed").eq("output_path",job.output_path).eq("lease_id",job.lease_id).eq("completed_at",job.completed_at);
     update=review?update.eq("output_metadata->hq_approval->>revision",String(review.revision)):update.is("output_metadata->hq_approval",null);
-    update=scheduleRevisionGuard(update,job.output_metadata);
+    try{update=performanceRevisionGuard(scheduleRevisionGuard(update,job.output_metadata),job.output_metadata);}catch{return fail("Invalid protected record",409);}
     const {data,error}=await update.select("id").maybeSingle();
     if(error)return fail("Could not store dry-run result",503);
     if(!data)return fail("Approval or dry-run changed concurrently; refresh",409);
     return ok({record});
   }
 }
+
 
