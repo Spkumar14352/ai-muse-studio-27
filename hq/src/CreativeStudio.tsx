@@ -5,6 +5,7 @@ import { buildCreative, draftSrt, factChoices, hookVariants, promoSceneHandoff, 
 
 import { MarketingMedia } from "./MarketingMedia";
 import { MarketingRenderSubmit } from "./MarketingRender";
+import { Icon } from "./icons";
 
 type LocalAsset = AssetRef & { url: string; file: File };
 const field = { display: "grid", gap: 5 } as const;
@@ -67,7 +68,7 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
   };
 
   return <section className="card">
-    <header><div><h2>Creative studio</h2><p className="muted small">Generate a rule-based creative draft from one calendar idea. Optional AI media and server rendering below; no automatic publishing.</p></div></header>
+    <header><div><h2><Icon name="studio" size={16} />Creative studio</h2><p className="muted small">Generate a rule-based creative draft from one calendar idea. Optional AI media and server rendering below; no automatic publishing.</p></div></header>
     <fieldset disabled={renderBusy||mediaBusy} style={{display:"grid",gap:10,border:0,padding:0,margin:0}}>
       <label style={field}>Calendar concept<select value={day} onChange={e=>setDay(Number(e.target.value))}>{calendar.map(i=><option key={i.day} value={i.day}>{i.date} · {i.theme} · {i.format}</option>)}</select></label>
       <label style={field}>Video duration<select value={duration} onChange={e=>setDuration(Number(e.target.value) as Duration)}><option value={30}>30 seconds</option><option value={60}>60 seconds (extended draft)</option></select></label>
@@ -112,8 +113,8 @@ export function CreativeStudio({ profile, calendar, kitId, revision }: { profile
       <ul>{findings.map((f,i)=><li key={i}><b>{f.severity==="blocker"?"Production blocker":"Review"}:</b> {f.message}</li>)}</ul>
       <p className="muted small">No quality check verifies actual media, speech timing, product claims or approval. Export is an unapproved draft even if local blockers are clear.</p>
       <div className="controls">
-        <button className="primary" disabled={stale} onClick={exportCreative}>Export creative draft (.json)</button>
-        <button disabled={stale} onClick={()=>download(plan.productKey+"-"+plan.calendarDate+"-draft.srt",draftSrt(plan),"text/plain;charset=utf-8")}>Export draft subtitles (.srt)</button>
+        <button className="primary" disabled={stale} onClick={exportCreative}><Icon name="download" size={15} />Export creative draft (.json)</button>
+        <button disabled={stale} onClick={()=>download(plan.productKey+"-"+plan.calendarDate+"-draft.srt",draftSrt(plan),"text/plain;charset=utf-8")}><Icon name="download" size={15} />Export draft subtitles (.srt)</button>
       </div>
       <MarketingMedia key={"ai-"+renderRevision} plan={plan} start={calendar[0]?.date??""} day={day} stale={stale} disabled={renderBusy} onImage={attach} onVoice={setGeneratedVoice} onBusy={setMediaBusy}/>
       <MarketingRenderSubmit key={renderRevision} generatedVoice={generatedVoice} externalBusy={mediaBusy} plan={plan} assets={assets} rights={rights} start={calendar[0]?.date??""} day={day} stale={stale} onBusy={setRenderBusy}/>

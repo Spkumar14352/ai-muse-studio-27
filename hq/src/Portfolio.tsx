@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { count } from "./format";
+import { Icon, type IconName } from "./icons";
 
 // ---------- types (mirror hq_portfolio's JSON) ----------
 type Status = "ok" | "partial" | "not_tracked" | "not_entered" | "estimated" | "not_applicable";
@@ -77,10 +78,10 @@ function presetRange(p: Preset): [string, string] | null {
   }
 }
 
-function Card({ title, sub, right, children }: { title: string; sub?: ReactNode; right?: ReactNode; children: ReactNode }) {
+function Card({ icon, title, sub, right, children }: { icon: IconName; title: string; sub?: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (
     <section className="card">
-      <header><div><h2>{title}</h2>{sub && <span className="muted small">{sub}</span>}</div>{right}</header>
+      <header><div><h2><Icon name={icon} size={16} />{title}</h2>{sub && <span className="muted small">{sub}</span>}</div>{right}</header>
       {children}
     </section>
   );
@@ -153,13 +154,13 @@ export function Portfolio() {
             <button className={env === "live" ? "on" : ""} aria-pressed={env === "live"} onClick={() => setEnv("live")}>Live</button>
             <button className={env === "test" ? "on" : ""} aria-pressed={env === "test"} onClick={() => setEnv("test")}>Test</button>
           </div>
-          <button onClick={() => void load()} disabled={loading} title="Refresh">{loading ? "…" : "↻"}</button>
+          <button onClick={() => void load()} disabled={loading} title="Refresh" aria-label="Refresh" className={`icon-btn ${loading ? "spin" : ""}`}><Icon name="refresh" size={16} /></button>
           <span className="muted small">{from === to ? from : `${from} → ${to}`} · IST</span>
         </div>
       </section>
       <nav className="subtabs" aria-label="Portfolio sections">
-        {([["overview", "Overview"], ["ledger", "Transactions"], ["costs", "Costs & ad spend"], ["businesses", "Businesses"]] as const).map(([k, l]) => (
-          <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+        {([["overview", "Overview", "portfolio"], ["ledger", "Transactions", "receipt"], ["costs", "Costs & ad spend", "wallet"], ["businesses", "Businesses", "building"]] as const).map(([k, l, icon]) => (
+          <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}><Icon name={icon} size={15} />{l}</button>
         ))}
       </nav>
       {env === "test" && <div className="alert info">Test mode: sandbox payments only. Never part of live totals or the Telegram report.</div>}
@@ -199,7 +200,7 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
       <section className="tiles revenue-strip" aria-label="Totals">
         {tiles.map(([l, v, s]) => <div className="tile" key={l}><span className="muted small">{l}</span><span className="hero">{v}</span>{s && <span className="muted small">{s}</span>}</div>)}
       </section>
-      <Card title="By business" sub="One-time sales, add-ons, credit packs and subscriptions are kept apart. Unavailable costs say so instead of showing ₹0.">
+      <Card icon="building" title="By business" sub="One-time sales, add-ons, credit packs and subscriptions are kept apart. Unavailable costs say so instead of showing ₹0.">
         <div className="table-scroll"><table>
           <thead><tr><th>Business</th><th className="num">Revenue</th><th className="num">Refunds</th><th className="num">Net</th><th>Mix</th>
             <th>Payment fees</th><th>Discounts</th><th>Ad spend</th><th>AI usage</th><th>Other</th><th className="num">After tracked costs</th></tr></thead>
@@ -231,7 +232,7 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
         )}
       </Card>
       {p.subscriptions && (
-        <Card title="Subscriptions" sub="Recurring CreatorFlowAI plans, separate from one-time product sales">
+        <Card icon="repeat" title="Subscriptions" sub="Recurring CreatorFlowAI plans, separate from one-time product sales">
           <div className="tiles">
             <div className="tile"><span className="muted small">Active paid plans</span><span className="hero">{count(p.subscriptions.active_by_plan.reduce((n, x) => n + Number(x.count), 0))}</span>
               <span className="muted small">{p.subscriptions.active_by_plan.map((x) => `${x.plan} ${x.count}`).join(" · ") || "none"}</span></div>
@@ -242,7 +243,7 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
           </div>
         </Card>
       )}
-      <Card title="By day" sub="Revenue per IST calendar day">
+      <Card icon="bars" title="By day" sub="Revenue per IST calendar day">
         {days.length ? (
           <div className="daybars" role="list">
             {days.map(([d, v]) => (
@@ -296,12 +297,12 @@ function Ledger({ from, to, env, business, product, registry }: { from: string; 
     a.download = `prodx-ledger-${from}-${to}.csv`; a.click();
   };
   return (
-    <Card title="Transactions" sub="Every sale, refund and payment fee behind the totals, de-duplicated, newest first" right={
+    <Card icon="receipt" title="Transactions" sub="Every sale, refund and payment fee behind the totals, de-duplicated, newest first" right={
       <div className="controls">
         <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label="Kind">
           <option value="">Sales, refunds and fees</option><option value="sale">Sales</option><option value="refund">Refunds</option><option value="fee">Payment fees</option>
         </select>
-        <button onClick={exportCsv} disabled={!rows.length}>Export loaded rows</button>
+        <button onClick={exportCsv} disabled={!rows.length}><Icon name="download" size={15} />Export loaded rows</button>
       </div>}>
       {error && <div className="alert">{error}</div>}
       {rows.length ? (
@@ -357,7 +358,7 @@ function Costs({ from, to, registry, say, onChange }: { from: string; to: string
   };
   return (
     <>
-      <Card title="Add a cost" sub="Ad spend and other costs aren't in the payment data. Enter ₹0 to confirm there was no spend — a day with nothing entered shows as “not entered”.">
+      <Card icon="add" title="Add a cost" sub="Ad spend and other costs aren't in the payment data. Enter ₹0 to confirm there was no spend — a day with nothing entered shows as “not entered”.">
         <form className="controls" onSubmit={add}>
           <input type="date" value={f.cost_date} onChange={(e) => setF({ ...f, cost_date: e.target.value })} aria-label="Date" required />
           <select value={f.business_id} onChange={(e) => setF({ ...f, business_id: e.target.value })} aria-label="Business">
@@ -370,17 +371,17 @@ function Costs({ from, to, registry, say, onChange }: { from: string; to: string
           <input inputMode="decimal" placeholder="Amount ₹" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} aria-label="Amount in rupees" required style={{ width: 110 }} />
           <input placeholder="Vendor" value={f.vendor} onChange={(e) => setF({ ...f, vendor: e.target.value })} aria-label="Vendor" style={{ width: 120 }} />
           <input placeholder="Note" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} aria-label="Note" />
-          <button className="primary" type="submit">Add</button>
+          <button className="primary" type="submit"><Icon name="add" size={15} />Add</button>
         </form>
       </Card>
-      <Card title="Costs in this period" sub={`${count(rows.length)} entries · ${inr(rows.reduce((s, c) => s + c.amount_paise, 0))}`}>
+      <Card icon="receipt" title="Costs in this period" sub={`${count(rows.length)} entries · ${inr(rows.reduce((s, c) => s + c.amount_paise, 0))}`}>
         {rows.length ? (
           <div className="table-scroll"><table>
             <thead><tr><th>Date</th><th>Business</th><th>Category</th><th>Vendor</th><th>Note</th><th className="num">Amount</th><th /></tr></thead>
             <tbody>{rows.map((c) => (
               <tr key={c.id}><td>{c.cost_date}</td><td>{nameOf(c.business_id)}</td><td>{CATEGORIES.find(([k]) => k === c.category)?.[1] ?? c.category}</td>
                 <td>{c.vendor ?? "—"}</td><td className="muted small">{c.note}</td><td className="num">{inr(c.amount_paise)}</td>
-                <td>{c.source === "manual" && <button className="ghost" onClick={() => void remove(c)} aria-label="Delete cost">✕</button>}</td></tr>
+                <td>{c.source === "manual" && <button className="ghost" onClick={() => void remove(c)} aria-label="Delete cost"><Icon name="trash" size={15} /></button>}</td></tr>
             ))}</tbody>
           </table></div>
         ) : <p className="muted">Nothing entered for this period.</p>}
@@ -419,7 +420,7 @@ function Businesses({ registry, products, say, reload }: { registry: Business[];
   };
   return (
     <>
-      <Card title="Businesses" sub="Every business HQ reports on. New ones appear in filters, the overview and the daily Telegram report straight away.">
+      <Card icon="building" title="Businesses" sub="Every business HQ reports on. New ones appear in filters, the overview and the daily Telegram report straight away.">
         <div className="table-scroll"><table>
           <thead><tr><th>Business</th><th>Id</th><th>Kind</th><th>Status</th></tr></thead>
           <tbody>{registry.map((b) => (
@@ -434,11 +435,11 @@ function Businesses({ registry, products, say, reload }: { registry: Business[];
           <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} aria-label="Kind">
             <option value="digital_products">Digital products</option><option value="saas">SaaS</option><option value="external">External store (Gumroad, SuperProfile…)</option><option value="other">Other</option>
           </select>
-          <button className="primary" type="submit">Add business</button>
+          <button className="primary" type="submit"><Icon name="add" size={15} />Add business</button>
         </form>
         <p className="muted small">External sales (Gumroad, SuperProfile, other gateways) can be loaded into <code>hq_external_transactions</code> by a future integration; they are de-duplicated against Razorpay by payment id.</p>
       </Card>
-      <Card title="Store products by business" sub="Products sold through pay.prodxstore.com count for ProdX Digital unless moved here">
+      <Card icon="product" title="Store products by business" sub="Products sold through pay.prodxstore.com count for ProdX Digital unless moved here">
         <div className="table-scroll"><table>
           <thead><tr><th>Product</th><th>Business</th></tr></thead>
           <tbody>{products.map((p) => (

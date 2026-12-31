@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { draftSrt, type Creative, type Role } from "./creative-orchestration";
 import { DEFAULT_PRODUCTION, PRODUCT_NAMES, type ProductionOptions } from "./marketing-production";
 import { MAX_RENDER_BYTES, mediaPath, mediaValid, renderManifest, type RenderMedia } from "./marketing-render";
+import { Icon } from "./icons";
 
 type Job = { id:string; projectId:string; status:string; progress:number; createdAt:string; url?:string; metadata?:unknown };
 const API=((import.meta.env.VITE_CF_API_URL as string|undefined)??"https://creatorflowai.prodxstore.com").replace(/\/+$/,"");
@@ -152,7 +153,7 @@ export function MarketingRenderHistory(){
     catch(e){setError(e instanceof Error?e.message:"Request failed");}finally{setBusy(false);}
   };
   useEffect(()=>{void load();},[]);
-  return <section className="card"><header><h2>Marketing render history</h2><button disabled={busy} onClick={()=>void load()}>Refresh</button></header>
+  return <section className="card"><header><h2><Icon name="history" size={16} />Marketing render history</h2><button disabled={busy} onClick={()=>void load()}><Icon name="refresh" size={15} />Refresh</button></header>
     {error&&<p role="alert" className="alert">{error}</p>}
     {!jobs.length&&<p className="muted small">{busy?"Loading…":"No recent owned marketing jobs found."}</p>}
     {jobs.map(j=><div key={j.id} style={{marginBottom:12,overflowWrap:"anywhere"}}><b>{j.status}</b> · {Math.round(j.progress*100)}% · {j.createdAt}<div className="muted small">{j.projectId}</div>

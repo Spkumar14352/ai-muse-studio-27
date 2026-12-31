@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { METRICS, summarizeAnalytics, type AnalyticsRow, type Metric } from "./marketing-performance";
 import { PRODUCTS } from "./marketing-profile";
 import type { Channel } from "./campaign-intelligence";
+import { Icon, PlatformIcon } from "./icons";
 type Api=<T>(body:Record<string,unknown>,signal?:AbortSignal)=>Promise<T>;
 const LABEL:Record<Channel,string>={youtube_shorts:"YouTube",instagram_reels:"Instagram",facebook_reels:"Facebook"};
 const EMPTY=()=>Object.fromEntries(METRICS.map(k=>[k,""])) as Record<Metric,string>;
@@ -43,7 +44,7 @@ export function MarketingAnalytics({api}:{api:Api}){
  }
  const candidates=visible.filter(r=>!r.invalid&&(r.approvalStatus==="approved"||!!r.performance?.entries.length));
  return <section className="card">
-  <header><div><h2>Marketing analytics</h2><p className="muted small">Completed HQ reels · Workflow progress and manually reported external performance.</p></div><button disabled={loading||busy} onClick={()=>{setMessage("");setReload(n=>n+1);}}>Refresh</button></header>
+  <header><div><h2><Icon name="analytics" size={16} />Marketing analytics</h2><p className="muted small">Completed HQ reels · Workflow progress and manually reported external performance.</p></div><button disabled={loading||busy} onClick={()=>{setMessage("");setReload(n=>n+1);}}>Refresh</button></header>
   <div className="controls"><label>Completed in last <select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}><option value={30}>30 days</option><option value={90}>90 days</option><option value={180}>180 days</option></select></label>
     <label>Product <select value={product} disabled={busy} onChange={e=>{setProduct(e.target.value);setSelected("");}}><option value="all">All products</option>{Object.entries(PRODUCTS).map(([k,v])=><option key={k} value={k}>{v}</option>)}<option value="unassigned">Unassigned / no review</option></select></label></div>
   {message&&<p className="alert" role="status">{message}</p>}
@@ -57,7 +58,7 @@ export function MarketingAnalytics({api}:{api:Api}){
    <h3>Reported external performance</h3><p className="muted small">Latest cumulative snapshots for posts manually reported as published outside this queue. Not live provider analytics or unique audience totals.</p>
    {summary.duplicatePostKeys>0&&<p role="alert">{summary.duplicatePostKeys} duplicated post ID(s) excluded from platform totals across the loaded cohort.</p>}
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:12}}>
-   {summary.platform.map(p=><div key={p.channel} style={{border:"1px solid var(--border,#7775)",borderRadius:8,padding:12}}><h4>{LABEL[p.channel]}</h4><p className="muted small">{p.posts} unique reported posts</p>
+   {summary.platform.map(p=><div key={p.channel} style={{border:"1px solid var(--border,#7775)",borderRadius:8,padding:12}}><h4 className="with-icon"><PlatformIcon of={p.channel} />{LABEL[p.channel]}</h4><p className="muted small">{p.posts} unique reported posts</p>
     {METRICS.map(k=><div key={k} style={{display:"flex",justifyContent:"space-between",gap:8,marginBlock:5}}><span style={{textTransform:"capitalize"}}>{k}</span><b>{fmt(p.counts[k].value)}{p.counts[k].coverage>0&&<span className="muted small"> ({p.counts[k].coverage}/{p.posts})</span>}</b></div>)}
     <p className="small">Interactions per 100 views: <b>{p.interactionsPerView===null?"Not reported":p.interactionsPerView.toFixed(2)}</b>{p.rateCoverage>0?" · "+p.rateCoverage+" complete posts":""}</p></div>)}
    </div>

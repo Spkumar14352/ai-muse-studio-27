@@ -1,6 +1,7 @@
 import type { Channel } from "./campaign-intelligence";
 import { channelLabels } from "./marketing-operation";
 import { useEffect, useState } from "react";
+import { Icon } from "./icons";
 
 type Readiness = {
   publishingMode: "dry-run";
@@ -25,8 +26,8 @@ export function MarketingReadiness({ api }: { api: Api }) {
     return () => controller.abort();
   }, [api, retry]);
   return <section className="card">
-    <header><div><h2>Pilot readiness</h2><p className="muted small">HQ marketing · configuration only, not a live health check.</p></div>
-      <button onClick={() => setRetry(n => n + 1)}>Refresh</button></header>
+    <header><div><h2><Icon name="gauge" size={16} />Pilot readiness</h2><p className="muted small">HQ marketing · configuration only, not a live health check.</p></div>
+      <button onClick={() => setRetry(n => n + 1)}><Icon name="refresh" size={15} />Refresh</button></header>
     {error && <p className="alert" role="alert">{error}. Configuration is unknown; do not assume availability.</p>}
     {!error && !status && <p role="status">Checking configuration…</p>}
     {status && <ul style={{ display: "grid", gap: 8 }}>

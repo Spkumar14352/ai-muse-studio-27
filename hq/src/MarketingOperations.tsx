@@ -3,6 +3,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {PRODUCTS,type Catalog} from "./marketing-profile";
 import {istDate} from "./campaign-intelligence";
 import {buildTrackingLink,productPilotReadiness,summarizePilot,goalLabel,channelLabels,type PilotRow,type Tracking} from "./marketing-operation";
+import { Icon } from "./icons";
 type Api=<T>(body:Record<string,unknown>,signal?:AbortSignal)=>Promise<T>;
 const display=(n:number|null)=>n===null?"Not reported":n.toLocaleString("en-IN");
 export function MarketingOperations({api,catalog}:{api:Api;catalog:Catalog|null}){
@@ -39,7 +40,7 @@ export function MarketingOperations({api,catalog}:{api:Api;catalog:Catalog|null}
  }
  function download(){const blob=new Blob([JSON.stringify({version:1,reviewDate:day,source:"owner_scoped_workflow_and_manual_reports",cohort:"latest 300 completed renders in 180 days",truncated,summary},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="creatorflow-pilot-review-"+day+".json";a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);}
  return <section className="card">
- <header><div><h2>Production pilot & daily review</h2><p className="muted small">Product readiness, controlled publication evidence and campaign-level destination reporting.</p></div><button disabled={loading||busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></header>
+ <header><div><h2><Icon name="checklist" size={16} />Production pilot & daily review</h2><p className="muted small">Product readiness, controlled publication evidence and campaign-level destination reporting.</p></div><button disabled={loading||busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></header>
  <h3>Product readiness</h3>
  {!catalog?<p className="muted small">Waiting for product registry. Readiness unknown.</p>:<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>{ready.map(p=><div key={p.product} style={{border:"1px solid var(--border,#7775)",borderRadius:8,padding:12}}><b>{PRODUCTS[p.product]}</b><p className="small">{p.objective}</p><span className="badge">{p.ready?"Brief ready for review":"Brief incomplete"}</span>{p.kits.length?p.kits.map(k=><details key={k.id}><summary>{k.name} · {k.release} / {k.goal}</summary>{k.issues.length?<ul>{k.issues.map(i=><li key={i}>{i}</li>)}</ul>:<p>Check live destination, facts and rights before release.</p>}</details>):<p className="muted small">Create and save a dedicated Brand Kit.</p>}</div>)}</div>}
  <h3>Prepare a 30-day campaign link</h3>
@@ -74,7 +75,7 @@ export function MarketingOperations({api,catalog}:{api:Api;catalog:Catalog|null}
  <button className="primary" disabled={!goal||!tracking||!attested||!postKey||!sessions||goal!=="awareness"&&!converted||duplicateAnchor||truncated||row.approvalStatus!=="approved"} onClick={()=>void save(false)}>Save observed campaign metrics</button>
  {row.measurement&&!row.measurement.removed&&<button onClick={()=>void save(true)}>Remove recorded observation</button>}</>}
  </fieldset>
- <button disabled={busy} onClick={download}>Export daily review (.json)</button></>}
+ <button disabled={busy} onClick={download}><Icon name="download" size={15} />Export daily review (.json)</button></>}
  {message&&<p role="status" className="alert">{message}</p>}
  <p className="muted small">Use the existing Campaign intelligence, Creative Studio, Approval, and Publishing queue to work through the pilot. No generation, scheduling, provider calls or live publication are initiated by this dashboard.</p>
  </section>;

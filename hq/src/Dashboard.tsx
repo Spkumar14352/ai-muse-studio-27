@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import type { Metrics, DayKpi } from "./types";
 import { rupees, count, pct, delta, featureName, ago } from "./format";
-import { Icon } from "./icons";
 import { LeadsCard } from "./Leads";
 import { needsYou, type Need, type View } from "./needs-you";
 import { RevenueCostChart, FailureHeatmap, Funnel, Sparkline } from "./charts";
+import { Icon, type IconName } from "./icons";
 
-const VIEWS: Array<[View, string]> = [["overview", "Overview"], ["customers", "Customers"], ["health", "System health"]];
+const VIEWS: Array<[View, string, IconName]> = [["overview", "Overview", "bars"], ["customers", "Customers", "users"], ["health", "System health", "gauge"]];
 const viewFromUrl = (): View => {
   const v = new URLSearchParams(location.search).get("view");
   return v === "customers" || v === "health" ? v : "overview";
@@ -25,9 +25,9 @@ export function Dashboard({ m, name }: { m: Metrics; name: string | null }) {
   return (
     <main className="grid">
       <nav className="subtabs" aria-label="CreatorFlow AI views">
-        {VIEWS.map(([k, label]) => (
+        {VIEWS.map(([k, label, icon]) => (
           <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => show(k)}>
-            {label}{urgent(k) > 0 && <span className="badge warn">{urgent(k)}</span>}
+            <Icon name={icon} size={15} />{label}{urgent(k) > 0 && <span className="badge warn">{urgent(k)}</span>}
           </button>
         ))}
       </nav>
@@ -47,10 +47,10 @@ export function Dashboard({ m, name }: { m: Metrics; name: string | null }) {
   );
 }
 
-function Card({ title, sub, children, className }: { title: string; sub?: ReactNode; children: ReactNode; className?: string }) {
+function Card({ icon, title, sub, children, className }: { icon: IconName; title: string; sub?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`card ${className ?? ""}`}>
-      <header><h2>{title}</h2>{sub && <span className="muted small">{sub}</span>}</header>
+      <header><h2><Icon name={icon} size={16} />{title}</h2>{sub && <span className="muted small">{sub}</span>}</header>
       {children}
     </section>
   );
@@ -60,7 +60,7 @@ function Card({ title, sub, children, className }: { title: string; sub?: ReactN
 function NeedsYou({ needs, name, show }: { needs: Need[]; name: string | null; show: (v: View) => void }) {
   return (
     <section className="card needs">
-      <header><h2>Needs you</h2><span className="muted small">Good {greeting()}{name ? `, ${name}` : ""}</span></header>
+      <header><h2><Icon name="inbox" size={16} />Needs you</h2><span className="muted small">Good {greeting()}{name ? `, ${name}` : ""}</span></header>
       {!needs.length ? (
         <div className="all-clear"><Icon name="check" size={22} /><b>All clear</b><span className="muted">No payment, support or generation problems.</span></div>
       ) : (
@@ -80,11 +80,11 @@ function NeedsYou({ needs, name, show }: { needs: Need[]; name: string | null; s
 function TodayRow({ m }: { m: Metrics }) {
   const { today, last_week } = m.kpis;
   const series = (k: keyof Omit<DayKpi, "date">) => m.daily.slice(-14).map((d) => (d as unknown as Record<string, number>)[k] ?? 0);
-  const tiles: Array<{ label: string; now: number; before: number; fmt: (v: number) => string; spark: number[] }> = [
-    { label: "Revenue today", now: today.revenue, before: last_week.revenue, fmt: rupees, spark: series("revenue") },
-    { label: "Sign-ups today", now: today.signups, before: last_week.signups, fmt: count, spark: series("signups") },
-    { label: "Generations today", now: today.generations, before: last_week.generations, fmt: count, spark: series("generations") },
-    { label: "Payments today", now: today.payments, before: last_week.payments, fmt: count, spark: [] },
+  const tiles: Array<{ icon: IconName; label: string; now: number; before: number; fmt: (v: number) => string; spark: number[] }> = [
+    { icon: "profit", label: "Revenue today", now: today.revenue, before: last_week.revenue, fmt: rupees, spark: series("revenue") },
+    { icon: "signup", label: "Sign-ups today", now: today.signups, before: last_week.signups, fmt: count, spark: series("signups") },
+    { icon: "idea", label: "Generations today", now: today.generations, before: last_week.generations, fmt: count, spark: series("generations") },
+    { icon: "card", label: "Payments today", now: today.payments, before: last_week.payments, fmt: count, spark: [] },
   ];
   return (
     <section className="tiles today" aria-label="Today">
@@ -92,7 +92,7 @@ function TodayRow({ m }: { m: Metrics }) {
         const d = delta(t.now, t.before);
         return (
           <div key={t.label} className="tile">
-            <div className="muted small">{t.label}</div>
+            <div className="muted small with-icon"><Icon name={t.icon} size={14} />{t.label}</div>
             <div className="hero">{t.fmt(t.now)}</div>
             <div className={`delta ${d.dir}`} title={`Same day last week: ${t.fmt(t.before)}`}>
               {d.dir === "up" ? "↑" : d.dir === "down" ? "↓" : ""} {d.text} <span className="muted">vs last {weekday(last_week.date)}</span>
@@ -147,7 +147,7 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
 function FeatureProfit({ m }: { m: Metrics }) {
   const rows = m.features.filter((f) => f.runs + f.failures > 0);
   return (
-    <Card title="Feature profit" sub="Customers only, last period · revenue = credits charged × average pack price per credit" className="wide">
+    <Card icon="coins" title="Feature profit" sub="Customers only, last period · revenue = credits charged × average pack price per credit" className="wide">
       {!rows.length ? <p className="muted">No customer usage in this period yet.</p> : (
         <div className="table-scroll">
           <table>
@@ -179,7 +179,7 @@ function FeatureProfit({ m }: { m: Metrics }) {
 // ---- 5. Hot leads. ----
 function HotLeads({ m }: { m: Metrics }) {
   return (
-    <Card title="Hot leads" sub="Active in the last 14 days and low on credits">
+    <Card icon="flame" title="Hot leads" sub="Active in the last 14 days and low on credits">
       {!m.hot_leads.length ? <p className="muted">Nobody is close to running out right now.</p> : (
         <table>
           <thead><tr><th>User</th><th className="num">Credits left</th><th>Last active</th></tr></thead>
@@ -199,7 +199,7 @@ function HotLeads({ m }: { m: Metrics }) {
 // ---- 6. Churn radar. ----
 function ChurnRadar({ m }: { m: Metrics }) {
   return (
-    <Card title="Churn radar" sub="Payment problems, auto-renew off, or renewing within 7 days">
+    <Card icon="churn" title="Churn radar" sub="Payment problems, auto-renew off, or renewing within 7 days">
       {!m.churn_risk.length ? <p className="muted">No subscriptions at risk.</p> : (
         <table>
           <thead><tr><th>User</th><th>Why</th><th>Renews</th></tr></thead>
@@ -219,7 +219,7 @@ function ChurnRadar({ m }: { m: Metrics }) {
 // ---- 11. Failure heatmap + top errors. ----
 function Health({ m }: { m: Metrics }) {
   return (
-    <Card title="Generation failures" sub="Failed or refunded, last 14 days" className="wide">
+    <Card icon="warning" title="Generation failures" sub="Failed or refunded, last 14 days" className="wide">
       <FailureHeatmap cells={m.failures} />
       {m.failure_errors.length > 0 && (
         <table className="compact">
@@ -237,10 +237,10 @@ function Health({ m }: { m: Metrics }) {
 function Payments({ m }: { m: Metrics }) {
   const p = m.payments_health;
   return (
-    <Card title="Payment health" sub={`Last ${m.days} days`} className="wide">
+    <Card icon="card" title="Payment health" sub={`Last ${m.days} days`} className="wide">
       {p.webhook_errors > 0 && (
         <div className="alert">
-          <b>Razorpay webhooks are failing:</b> {count(p.webhook_errors)} of {count(p.webhook_total)} rejected.
+          <Icon name="warning" size={15} /> <b>Razorpay webhooks are failing:</b> {count(p.webhook_errors)} of {count(p.webhook_total)} rejected.
           {p.webhook_recent_errors[0] && <> Latest: <code>{p.webhook_recent_errors[0].error || `HTTP ${p.webhook_recent_errors[0].http_status}`}</code> ({ago(p.webhook_recent_errors[0].created_at)}).</>}
           <div className="small">Fix: copy the webhook secret from Razorpay → Settings → Webhooks into CreatorFlow → Admin → Payment Settings.</div>
         </div>
@@ -259,7 +259,7 @@ function Payments({ m }: { m: Metrics }) {
 function Checkouts({ m }: { m: Metrics }) {
   const stuck = m.payments_health.stuck;
   return (
-    <Card title="Abandoned checkouts" sub="Opened Razorpay more than 1 hour ago and didn't pay" className="wide">
+    <Card icon="cart" title="Abandoned checkouts" sub="Opened Razorpay more than 1 hour ago and didn't pay" className="wide">
       {!stuck.length ? <p className="muted">Nobody left a checkout unfinished.</p> : (
         <table className="compact">
           <thead><tr><th>User</th><th>Pack / plan</th><th className="num">Amount</th><th>When</th></tr></thead>
@@ -279,7 +279,7 @@ function Support({ m }: { m: Metrics }) {
   const total = sum(s.telegram) + sum(s.in_app);
   const solved = total ? Math.min(1, s.answered_by_agent / total) : null;
   return (
-    <Card title="Support pulse" sub={`Telegram + in-app chat, last ${m.days} days`} className="wide">
+    <Card icon="support" title="Support pulse" sub={`Telegram + in-app chat, last ${m.days} days`} className="wide">
       <div className="stats">
         <Stat label="Questions" value={count(total)} hint={`${count(sum(s.telegram))} Telegram · ${count(sum(s.in_app))} in-app`} />
         <Stat label="Solved by the bot" value={solved === null ? "—" : pct(solved)} hint={`${count(s.answered_by_agent)} answered without you`} />
@@ -291,7 +291,7 @@ function Support({ m }: { m: Metrics }) {
         <>
           <h3>Latest questions this week</h3>
           <ul className="questions">{s.top_questions.map((q, i) => (
-            <li key={i}><span className="badge">{q.channel}</span> {q.text.length > 140 ? `${q.text.slice(0, 140)}…` : q.text} <span className="muted small">{ago(q.created_at)}</span></li>
+            <li key={i}><span className="badge"><Icon name={q.channel === "telegram" ? "send" : "message"} size={11} /> {q.channel}</span> {q.text.length > 140 ? `${q.text.slice(0, 140)}…` : q.text} <span className="muted small">{ago(q.created_at)}</span></li>
           ))}</ul>
         </>
       )}
@@ -305,7 +305,7 @@ function Growth({ m }: { m: Metrics }) {
   const since = f.tracking_since ? new Date(f.tracking_since).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
   return (
     <section className="two">
-      <Card title="Funnel" sub="All customers (your own account excluded)">
+      <Card icon="funnel" title="Funnel" sub="All customers (your own account excluded)">
         <Funnel steps={[
           { label: "Signed up", value: f.signed_up },
           { label: "First generation", value: f.first_generation },
@@ -314,7 +314,7 @@ function Growth({ m }: { m: Metrics }) {
           { label: "Paid", value: f.paid },
         ]} />
       </Card>
-      <Card title="Where users come from" sub={since ? `Tracked since ${since}` : "Starts filling with new sign-ups"}>
+      <Card icon="globe" title="Where users come from" sub={since ? `Tracked since ${since}` : "Starts filling with new sign-ups"}>
         {!m.sources.length ? (
           <p className="muted">No tracked sign-ups yet. Add <code>?utm_source=instagram</code> (or youtube, meta_ads…) to the links you post so each channel is counted exactly.</p>
         ) : (

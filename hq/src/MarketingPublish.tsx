@@ -3,6 +3,7 @@ import type {Channel} from "./campaign-intelligence";
 import type {DryRun} from "./marketing-schedule";
 import type {Packet} from "./marketing-approval";
 import type {Publication,PublishOptions,Visibility} from "./marketing-publish";
+import { PlatformIcon } from "./icons";
 type Api=<T>(body:Record<string,unknown>,signal?:AbortSignal)=>Promise<T>;
 const labels:Record<Channel,string>={youtube_shorts:"YouTube Shorts",instagram_reels:"Instagram Reels",facebook_reels:"Facebook Reels"};
 type Status={publication:Publication|null;enabled:Channel[]};
@@ -25,7 +26,7 @@ export function MarketingPublish({api,jobId,reviewRevision,record,packet,stale}:
  <p className="muted small">Separate from simulation. Disabled by default; production owner must enable each platform after review. No automatic retries.</p>
  {status? <><p className="small">{status.enabled.length?"Enabled: "+status.enabled.map(c=>labels[c]).join(", "):"Live publishing is OFF."}</p>
  {status.publication?.entries.map(e=><p key={e.channel} className="small">{labels[e.channel]} · {e.state} · {e.accountId} · {e.providerId??"No confirmed provider ID"} · {new Date(e.updatedAt).toLocaleString()} {e.state==="uncertain"||e.state==="in_flight"?" — Reconcile in provider dashboard; do not retry.":e.state==="submitted"?" — API accepted; public visibility not verified.":""}</p>)}
- {record.destinations.map(d=><button key={d.channel} disabled={busy} onClick={()=>select(d.channel)}>{labels[d.channel]} · {d.label}</button>)}
+ {record.destinations.map(d=><button key={d.channel} disabled={busy} onClick={()=>select(d.channel)}><PlatformIcon of={d.channel} size={15} />{labels[d.channel]} · {d.label}</button>)}
  {dest&&copy&&selected&&<fieldset disabled={busy||!active} style={{display:"grid",gap:8,minWidth:0,marginTop:8}}><legend>Confirm {labels[selected]} · {dest.label}</legend>
  <p className="small">Account ID: {dest.accountId} · Approval {reviewRevision} · Simulation {record.revision}</p><b>{copy.title}</b><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{copy.caption}</p><p>{copy.hashtags.join(" ")}</p>
  {selected==="youtube_shorts"?<label>Visibility<select value={visibility} disabled={!!entry} onChange={e=>{setVisibility(e.target.value as Visibility);setConfirm(false);}}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>:<p>Public audience only. Synthetic or child-directed Meta content is blocked pending separate review.</p>}
