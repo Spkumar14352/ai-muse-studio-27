@@ -1,7 +1,6 @@
 import { MarketingOperations } from "./MarketingOperations";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { marketingApi, type Ops } from "./ops";
-import type { Scope } from "./product-scope";
 import type { Metrics } from "./types";
 import { Growth } from "./Dashboard";
 import { MarketingCommand } from "./MarketingCommand";
@@ -28,7 +27,7 @@ function Pane({ show, children }: { show: boolean; children: ReactNode }) {
   return seen || show ? <div className="grid" hidden={!show}>{children}</div> : null;
 }
 
-export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: MarketingPage | null; scope: Scope; ops: Ops; reloadOps: () => void; metrics: Metrics | null; go: (path: string) => void }) {
+export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: MarketingPage | null; scope: "all" | ProductKey; ops: Ops; reloadOps: () => void; metrics: Metrics | null; go: (path: string) => void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [kitId, setKitId] = useState("");
   const [draft, setDraft] = useState<Profile>(template("creatorflow"));
