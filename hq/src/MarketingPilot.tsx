@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PRODUCTS, type Profile } from "./marketing-profile";
 import { buildPilot, PILOT_PRIORITY } from "./marketing-pilot";
 import type { Channel } from "./campaign-intelligence";
+import { Icon } from "./icons";
 
 export function MarketingPilot({ profile, kitId, revision, start, channels }: { profile: Profile; kitId: string; revision: string; start: string; channels: Channel[] }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -20,7 +21,7 @@ export function MarketingPilot({ profile, kitId, revision, start, channels }: { 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <section className="card">
-    <header><div><h2>Campaign pilot</h2><p className="muted small">{PRODUCTS[profile.productKey]} · three original reel drafts, no paid generation or publishing.</p></div><span className="badge">Dry run</span></header>
+    <header><div><h2><Icon name="pilot" size={16} />Campaign pilot</h2><p className="muted small">{PRODUCTS[profile.productKey]} · three original reel drafts, no paid generation or publishing.</p></div><span className="badge">Dry run</span></header>
     <p>{priority?.objective}</p>
     {error && <p role="alert" className="alert">{error}</p>}
     {pilot && draft && <>
@@ -35,7 +36,7 @@ export function MarketingPilot({ profile, kitId, revision, start, channels }: { 
       <ol>{draft.creative.scenes.map(scene=><li key={scene.n}><b>{scene.startSec}–{scene.endSec}s · {scene.role}</b><p style={{overflowWrap:"anywhere"}}>{scene.voiceover}</p><p className="muted small">{scene.visual}</p></li>)}</ol>
       <p style={{overflowWrap:"anywhere"}}><b>CTA:</b> {draft.creative.cta} · {draft.creative.destination}</p>
       <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I reviewed the current facts, release status, destination, and selected channels. I will use owned or licensed uploads.</label>
-      <button className="primary" disabled={!confirmed} onClick={download}>Export pilot pack (.json)</button>
+      <button className="primary" disabled={!confirmed} onClick={download}><Icon name="download" size={15} />Export pilot pack (.json)</button>
       <p className="muted small">Export only. Recreate the chosen selection in Creative Studio below, upload footage, render and approve the exact result, then schedule a manual dry run. No analytics numbers are prefilled. Actual hosting costs may still apply.</p>
     </>}
   </section>;

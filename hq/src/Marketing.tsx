@@ -11,6 +11,7 @@ import { MarketingApproval } from "./MarketingApproval";
 import { MarketingRenderHistory } from "./MarketingRender";
 import { CampaignIntelligence } from "./CampaignIntelligence";
 import type { ResearchReport } from "./campaign-intelligence";
+import { Icon } from "./icons";
 
 const API = ((import.meta.env.VITE_CF_API_URL as string | undefined) ?? "https://creatorflowai.prodxstore.com").replace(/\/+$/, "");
 async function api<T>(body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
@@ -25,7 +26,7 @@ async function api<T>(body: Record<string, unknown>, signal?: AbortSignal): Prom
   return result;
 }
 
-const STEPS = [["plan", "Plan"], ["review", "Review"], ["publish", "Publish"], ["results", "Results"], ["setup", "Setup check"]] as const;
+const STEPS = [["plan", "Plan", "brief"], ["review", "Review", "approve"], ["publish", "Publish", "send"], ["results", "Results", "analytics"], ["setup", "Setup check", "settings"]] as const;
 type Step = (typeof STEPS)[number][0];
 
 export function Marketing() {
@@ -73,13 +74,13 @@ export function Marketing() {
   // Every step stays mounted (hidden, not removed) so an unsaved brief survives switching steps.
   return <main className="grid">
     <nav className="subtabs" aria-label="Marketing steps">
-      {STEPS.map(([k, label]) => <button key={k} className={step === k ? "on" : ""} aria-pressed={step === k} onClick={() => setStep(k)}>{label}</button>)}
+      {STEPS.map(([k, label, icon]) => <button key={k} className={step === k ? "on" : ""} aria-pressed={step === k} onClick={() => setStep(k)}><Icon name={icon} size={15} />{label}</button>)}
     </nav>
     <div className="grid" hidden={step !== "setup"}><MarketingReadiness api={api} /></div>
     <div className="grid" hidden={step !== "plan"}>
     <section className="card">
-      <header><div><h2>Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. Plan campaigns without generation or publishing.</p></div>
-        <button disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved draft changes?")) setReload(n => n + 1); }}>Reload</button></header>
+      <header><div><h2><Icon name="marketing" size={16} />Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. Plan campaigns without generation or publishing.</p></div>
+        <button disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved draft changes?")) setReload(n => n + 1); }}><Icon name="refresh" size={15} />Reload</button></header>
       {error && <p role="alert" className="alert">{error}</p>}
       {!catalog && !error && <p className="muted">Loading products and brand kits…</p>}
       {catalog && <>
@@ -95,7 +96,7 @@ export function Marketing() {
     </section>
     {catalog && kit && <>
       <section className="card">
-        <header><h2>Product brief</h2><span className="badge">{dirty ? "Unsaved draft" : "Saved draft"}</span></header>
+        <header><h2><Icon name="brief" size={16} />Product brief</h2><span className="badge">{dirty ? "Unsaved draft" : "Saved draft"}</span></header>
         <fieldset disabled={busy} style={{ display: "grid", gap: 12, border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <label style={field}>Product
             <select value={draft.productKey} disabled={!!kit.profile} onChange={e => { if (window.confirm("Reset this unsaved brief for another product?")) { setDraft(template(e.target.value as ProductKey)); setNotice(""); } }}>
@@ -127,13 +128,13 @@ export function Marketing() {
           <label style={field}>Verified product facts<textarea rows={5} maxLength={4000} value={draft.facts} onChange={e => change({ facts: e.target.value })} /></label>
           <label style={field}>CTA<input maxLength={120} value={draft.cta} onChange={e => change({ cta: e.target.value })} /></label>
           <label style={field}>Destination (HTTPS)<input maxLength={1000} type="url" value={draft.destination} onChange={e => change({ destination: e.target.value })} /></label>
-          <button className="primary" disabled={!dirty || !parsed || !!matchingProduct(draft, catalog)} onClick={() => void save()}>{busy ? "Saving…" : "Save draft"}</button>
+          <button className="primary" disabled={!dirty || !parsed || !!matchingProduct(draft, catalog)} onClick={() => void save()}><Icon name="save" size={15} />{busy ? "Saving…" : "Save draft"}</button>
           {!parsed && <p className="tone-bad small">Check field lengths and destination URL.</p>}
         </fieldset>
         {notice && <p role="status">{notice}</p>}
       </section>
       <section className="card">
-        <header><h2>Brief preview</h2><span className="badge">{issues.length || dirty ? "Not ready" : "Ready for review"}</span></header>
+        <header><h2><Icon name="preview" size={16} />Brief preview</h2><span className="badge">{issues.length || dirty ? "Not ready" : "Ready for review"}</span></header>
         <p><b>{PRODUCTS[draft.productKey]}</b> · {kit.name}</p>
         <p>{draft.language === "te" ? "Telugu" : "English"} · {draft.release} · {draft.goal}</p>
         <p>Audience: {draft.audience || "Not entered"}</p>
@@ -145,7 +146,7 @@ export function Marketing() {
       </section>
       {kit.profile && !dirty && !issues.length
         ? <CampaignIntelligence key={kit.id + ":" + kit.updated_at} profile={kit.profile} kitId={kit.id} revision={kit.updated_at} loadReports={loadReports} />
-        : <section className="card"><h2>Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
+        : <section className="card"><h2><Icon name="idea" size={16} />Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
     </>}
     </div>
     <div className="grid" hidden={step !== "review"}><MarketingApproval /><MarketingRenderHistory /></div>

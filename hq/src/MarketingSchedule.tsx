@@ -4,6 +4,7 @@ import { PLATFORM, type DryRun } from "./marketing-schedule";
 import type { Packet } from "./marketing-approval";
 import type { Channel } from "./campaign-intelligence";
 import { PRODUCTS, type ProductKey } from "./marketing-profile";
+import { Icon, PlatformIcon } from "./icons";
 type Item={id:string;reviewRevision:number;approvalStatus:string;productKey?:ProductKey;channels:Channel[];packet:Packet|null;record:DryRun|null;stale:boolean};
 type Account={id:string;platform:string;label:string;eligible:boolean};
 type Api=<T>(body:Record<string,unknown>,signal?:AbortSignal)=>Promise<T>;
@@ -42,10 +43,10 @@ export function MarketingSchedule({api}:{api:Api}){
   }
   const sorted=[...items].sort((a,b)=>(a.record?.dueAt??a.packet?.scheduledAt??"").localeCompare(b.record?.dueAt??b.packet?.scheduledAt??""));
   return <section className="card">
-    <header><div><h2>Publishing queue</h2><p className="muted small">Simulation queue · Controlled live publishing is separate and disabled by default.</p></div><span className="badge">Simulation</span></header>
+    <header><div><h2><Icon name="clock" size={16} />Publishing queue</h2><p className="muted small">Simulation queue · Controlled live publishing is separate and disabled by default.</p></div><span className="badge">Simulation</span></header>
     <p className="small">Worker configuration: {workerEnabled?"Enabled (scheduler must be configured separately)":"Paused / not configured"}. Individual reels must opt in. Refresh to see latest results.</p>
     <p className="muted small">Recent queue: {items.filter(i=>!i.stale&&i.record?.automatic).length} automatic · {items.filter(i=>i.record?.status==="simulated").length} simulated · {items.filter(i=>i.record?.status==="blocked").length} blocked · {items.filter(i=>i.record?.status==="blocked"&&i.record.attempts>=5).length} attempts exhausted.</p>
-    <div className="controls"><button disabled={busy||loading} onClick={()=>{setMessage("");setReload(n=>n+1);}}>Refresh queue</button></div>
+    <div className="controls"><button disabled={busy||loading} onClick={()=>{setMessage("");setReload(n=>n+1);}}><Icon name="refresh" size={15} />Refresh queue</button></div>
     {message&&<p role="status" className="alert">{message}</p>}
     {loading&&<p>Loading approved reels and destinations…</p>}
     {!loading&&!items.length&&<p className="muted">No approved reels yet. Approve a completed reel and connect your accounts first.</p>}
@@ -59,7 +60,7 @@ export function MarketingSchedule({api}:{api:Api}){
         <header><div><b>{item.productKey?PRODUCTS[item.productKey]:"Rendered reel"}</b><p className="muted small">{item.id.slice(0,8)} · approval revision {item.reviewRevision}</p></div>
           <span className="badge">{item.stale?"Approval changed":record?.status??item.approvalStatus}</span></header>
         <p className="small">Approved time: {item.packet?.scheduledAt?ist(item.packet.scheduledAt):"Immediate dry-run when queued"}</p>
-        {item.packet?.platforms.map(p=><details key={p.channel}><summary>{LABEL[p.channel]} · approved copy</summary><b>{p.title}</b><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{p.caption}</p><p>{p.hashtags.join(" ")}</p></details>)}
+        {item.packet?.platforms.map(p=><details key={p.channel}><summary><PlatformIcon of={p.channel} size={14} /> {LABEL[p.channel]} · approved copy</summary><b>{p.title}</b><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{p.caption}</p><p>{p.hashtags.join(" ")}</p></details>)}
         {record&&<><p className="small">Dry-run due: {ist(record.dueAt)} · attempts {record.attempts}/5 · revision {record.revision}</p>
           <p className="small">Automation: {record.automatic?"Enabled":"Off"}{record.nextAttemptAt?" · Next attempt "+ist(record.nextAttemptAt):""}</p>
           {record.status==="blocked"&&record.attempts>=5&&<p role="alert">Automatic retries exhausted. Cancel this record or review a new revision.</p>}

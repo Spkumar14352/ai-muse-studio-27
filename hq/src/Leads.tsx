@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { ago, count } from "./format";
+import { Icon } from "./icons";
 
 type Lead = {
   id: string;
@@ -114,7 +115,7 @@ export function LeadsCard({ days }: { days: number }) {
   return (
     <section className="card">
       <header>
-        <h2>Landing leads</h2>
+        <h2><Icon name="magnet" size={16} />Landing leads</h2>
         <span className="muted small">"50 faceless video ideas" form · last {days} days</span>
       </header>
       {error ? (
@@ -161,7 +162,7 @@ export function LeadsCard({ days }: { days: number }) {
             </table>
           )}
           {rows.length > 25 && <p className="muted small">Showing the newest 25. Download the CSV for all of them.</p>}
-          <button onClick={download} disabled={busy}>{busy ? "Preparing…" : "Download all leads (CSV)"}</button>
+          <button onClick={download} disabled={busy}><Icon name="download" size={15} />{busy ? "Preparing…" : "Download all leads (CSV)"}</button>
         </>
       )}
     </section>

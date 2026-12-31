@@ -6,10 +6,10 @@ import { Dashboard } from "./Dashboard";
 import { Portfolio, fetchPortfolio, istToday } from "./Portfolio";
 import { ConfirmHost } from "./confirm";
 import { ago } from "./format";
-import { Icon, type IconName } from "./icons";
 import { useTheme } from "./theme";
 import { needsYou } from "./needs-you";
 import { CommandPalette, type Command } from "./CommandPalette";
+import { Icon, type IconName } from "./icons";
 
 // Pages load on first visit, so opening HQ doesn't download the marketing studio.
 const Store = lazy(() => import("./Store").then((m) => ({ default: m.Store })));

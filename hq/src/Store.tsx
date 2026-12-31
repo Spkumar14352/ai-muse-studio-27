@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { ago, count, rupees } from "./format";
+import { Icon, type IconName } from "./icons";
 
 export const CHECKOUT_BASE = "https://pay.prodxstore.com";
 export const STORE_BASE = "https://prodxstore.com";
@@ -49,8 +50,8 @@ type Data = {
 const EMPTY_OFFER: Offer = { enabled: false, label: "", text: "", link_url: "", link_label: "", countdown_minutes: 60 };
 
 const TABS = [
-  ["sales", "Sales"], ["orders", "Orders"], ["delivery", "Delivery"], ["customers", "Customers"], ["products", "Products"], ["reviews", "Reviews"],
-  ["messages", "Messages"], ["subscribers", "Subscribers"], ["offer", "Offer banner"],
+  ["sales", "Sales", "bag"], ["orders", "Orders", "orders"], ["delivery", "Delivery", "delivery"], ["customers", "Customers", "users"], ["products", "Products", "product"], ["reviews", "Reviews", "star"],
+  ["messages", "Messages", "message"], ["subscribers", "Subscribers", "mail"], ["offer", "Offer banner", "banner"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -162,9 +163,9 @@ export function Store({ days, refreshed }: { days: number; refreshed?: string })
     <main className="grid">
       {env === "live" ? <StoreTiles d={view} days={days} /> : <div className="alert info">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
       <nav className="subtabs" aria-label="Store sections">
-        {TABS.map(([k, label]) => (
+        {TABS.map(([k, label, icon]) => (
           <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => pick(k)}>
-            {label}{badge(k) ? <span className="badge warn">{badge(k)}</span> : null}
+            <Icon name={icon} size={15} />{label}{badge(k) ? <span className="badge warn">{badge(k)}</span> : null}
           </button>
         ))}
         <span className="grow" />
@@ -174,7 +175,7 @@ export function Store({ days, refreshed }: { days: number; refreshed?: string })
             Test{d.tx.some(isTest) ? ` (${d.tx.filter(isTest).length})` : ""}
           </button>
         </div>
-        <a className="muted small" href={STORE_BASE} target="_blank" rel="noreferrer">prodxstore.com ↗</a>
+        <a className="icon-link" href={STORE_BASE} target="_blank" rel="noreferrer" aria-label="Open prodxstore.com" title="Open prodxstore.com"><Icon name="external" size={16} /></a>
       </nav>
       {tab === "sales" && <Sales {...ctx} />}
       {tab === "orders" && <Orders {...ctx} />}
@@ -215,10 +216,10 @@ function StoreTiles({ d, days }: { d: Data; days: number }) {
   );
 }
 
-function Card({ title, sub, right, children }: { title: string; sub?: ReactNode; right?: ReactNode; children: ReactNode }) {
+function Card({ icon, title, sub, right, children }: { icon: IconName; title: string; sub?: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (
     <section className="card">
-      <header><div><h2>{title}</h2>{sub && <span className="muted small">{sub}</span>}</div>{right}</header>
+      <header><div><h2><Icon name={icon} size={16} />{title}</h2>{sub && <span className="muted small">{sub}</span>}</div>{right}</header>
       {children}
     </section>
   );
@@ -306,13 +307,13 @@ function Sales({ d }: Ctx) {
       t.fee_paise != null ? t.fee_paise / 100 : "", t.status, t.razorpay_payment_id, t.paid_at]),
   ]);
   return (
-    <Card title="Sales" sub="Every payment through pay.prodxstore.com, plus other Razorpay payments" right={
+    <Card icon="bag" title="Sales" sub="Every payment through pay.prodxstore.com, plus other Razorpay payments" right={
       <div className="controls">
         <Search q={q} setQ={setQ} placeholder="Name, email, invoice, product…" />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
           {["all", "success", "created", "failed", "refunded"].map((s) => <option key={s} value={s}>{s === "all" ? "All statuses" : s === "created" ? "pending" : s}</option>)}
         </select>
-        <button onClick={exportCsv}>Export CSV</button>
+        <button onClick={exportCsv}><Icon name="download" size={15} />Export CSV</button>
       </div>}>
       {rows.length ? (<>
         <div className="table-scroll"><table>
@@ -340,7 +341,7 @@ function Sales({ d }: Ctx) {
             .filter(([, v]) => v).map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td>{v}</td></tr>)}
         </tbody></table>
         <div className="actions">
-          {open.razorpay_payment_id && <a className="btn" target="_blank" rel="noreferrer" href={`https://dashboard.razorpay.com/app/payments/${encodeURIComponent(open.razorpay_payment_id)}`}>Open in Razorpay ↗</a>}
+          {open.razorpay_payment_id && <a className="btn" target="_blank" rel="noreferrer" href={`https://dashboard.razorpay.com/app/payments/${encodeURIComponent(open.razorpay_payment_id)}`}>Open in Razorpay<Icon name="external" size={14} /></a>}
           <button onClick={() => setOpen(null)}>Close</button>
         </div>
       </Modal>}
@@ -357,7 +358,7 @@ function Orders({ d, say }: Ctx) {
     && has(q, o.order_no, o.customer_name, o.email, o.phone, o.product_name));
   const page = usePage(rows);
   return (
-    <Card title="Orders" sub="Created when someone starts checkout. Deposit orders show the balance still to collect." right={
+    <Card icon="orders" title="Orders" sub="Created when someone starts checkout. Deposit orders show the balance still to collect." right={
       <div className="controls">
         <Search q={q} setQ={setQ} />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
@@ -379,7 +380,7 @@ function Orders({ d, say }: Ctx) {
                 <td className="num">{bal > 0 ? paise(bal) : "—"}</td>
                 <td>{pill(o.status)}</td>
                 <td>{mailPill(o.email_status)}</td>
-                <td>{o.status === "partially_paid" && <button onClick={() => void copy(`${CHECKOUT_BASE}/order/${o.id}`, say)}>Copy balance link</button>}</td>
+                <td>{o.status === "partially_paid" && <button onClick={() => void copy(`${CHECKOUT_BASE}/order/${o.id}`, say)}><Icon name="copy" size={14} />Copy balance link</button>}</td>
               </tr>);
           })}</tbody></table></div>{page.more}</>
       ) : <p className="muted">No orders yet.</p>}
@@ -411,7 +412,7 @@ function Delivery({ d }: Ctx) {
         {[["Paid orders", count(paid.length)], ["Delivery emails failed", count(failedEmails)], ["Items not delivered", count(undelivered)], ["Not downloaded yet", count(neverOpened)]]
           .map(([l, v]) => <div className="tile" key={l}><span className="muted small">{l}</span><span className="hero">{v}</span></div>)}
       </section>
-      <Card title="Did every buyer get their product?" sub="Delivery email status, per-item fulfillment (main product and add-on) and download-link use" right={
+      <Card icon="delivery" title="Did every buyer get their product?" sub="Delivery email status, per-item fulfillment (main product and add-on) and download-link use" right={
         <div className="controls">
           <Search q={q} setQ={setQ} />
           <div className="seg" role="group" aria-label="Filter">
@@ -466,8 +467,8 @@ function Customers({ d }: Ctx) {
     ...rows.map((c) => [c.name, c.email, c.phone, c.n, c.v / 100, c.last, [...c.products].join("; ")]),
   ]);
   return (
-    <Card title="Customers" sub={`${count(all.length)} paying customers · ${count(all.filter((c) => c.n > 1).length)} bought more than once`} right={
-      <div className="controls"><Search q={q} setQ={setQ} placeholder="Name, email or phone" /><button onClick={exportCsv}>Export CSV</button></div>}>
+    <Card icon="users" title="Customers" sub={`${count(all.length)} paying customers · ${count(all.filter((c) => c.n > 1).length)} bought more than once`} right={
+      <div className="controls"><Search q={q} setQ={setQ} placeholder="Name, email or phone" /><button onClick={exportCsv}><Icon name="download" size={15} />Export CSV</button></div>}>
       {rows.length ? (<>
         <div className="table-scroll"><table>
           <thead><tr><th>Customer</th><th>Bought</th><th className="num">Payments</th><th className="num">Spent</th><th>Last</th></tr></thead>
@@ -487,7 +488,7 @@ function Products({ d, reload, say }: Ctx) {
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const buyLink = (p: Product) => p.external_checkout_url || `${CHECKOUT_BASE}/checkout/${p.slug}`;
   return (
-    <Card title="Products" sub="Shown on prodxstore.com automatically. INR products sell through Razorpay checkout; others link to their own page."
+    <Card icon="product" title="Products" sub="Shown on prodxstore.com automatically. INR products sell through Razorpay checkout; others link to their own page."
       right={<button className="primary-sm" onClick={() => setEditing({ is_active: true, show_in_store: true, currency: "INR", features: [], gallery: [], category: "Creator Tools", billing_period: "one-time", gst_note: "incl. GST", display_order: d.products.length + 1 })}>+ New product</button>}>
       <div className="table-scroll"><table>
         <thead><tr><th /><th>Product</th><th>Category</th><th className="num">Price</th><th className="num">MRP</th><th className="num">Deposit</th><th>On store</th><th>Checkout</th><th /></tr></thead>
@@ -502,9 +503,9 @@ function Products({ d, reload, say }: Ctx) {
             <td>{!p.is_active ? <span className="badge bad">hidden</span> : p.coming_soon ? <span className="badge warn">coming soon</span> : p.show_in_store ? <span className="badge">live</span> : <span className="badge">not listed</span>}</td>
             <td className="muted small">{p.external_checkout_url ? "Own page" : p.currency === "INR" ? "Razorpay" : "—"}</td>
             <td className="row-actions">
-              <button onClick={() => void copy(buyLink(p), say)}>Copy buy link</button>
-              <a className="btn" href={`${STORE_BASE}/product/${p.slug}`} target="_blank" rel="noreferrer">View</a>
-              <button onClick={() => setEditing(p)}>Edit</button>
+              <button onClick={() => void copy(buyLink(p), say)}><Icon name="copy" size={14} />Copy buy link</button>
+              <a className="btn" href={`${STORE_BASE}/product/${p.slug}`} target="_blank" rel="noreferrer"><Icon name="view" size={14} />View</a>
+              <button onClick={() => setEditing(p)}><Icon name="edit" size={14} />Edit</button>
             </td>
           </tr>))}
         </tbody></table></div>
@@ -638,7 +639,7 @@ function Reviews({ d, reload, say }: Ctx) {
     await reload(); say("Review updated");
   };
   return (
-    <Card title="Reviews" sub="Customers leave these on product pages. Approve to publish; tick Home page to feature it."
+    <Card icon="star" title="Reviews" sub="Customers leave these on product pages. Approve to publish; tick Home page to feature it."
       right={<select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
         {["all", "pending", "approved", "rejected", "hidden"].map((s) => <option key={s} value={s}>{s === "all" ? "All" : s}</option>)}</select>}>
       {rows.length ? (
@@ -670,7 +671,7 @@ function Messages({ d, reload, say }: Ctx) {
     await reload();
   };
   return (
-    <Card title="Contact messages" sub="From the contact form on prodxstore.com. Reply from your email."
+    <Card icon="message" title="Contact messages" sub="From the contact form on prodxstore.com. Reply from your email."
       right={<div className="seg">{(["open", "all"] as const).map((s) => <button key={s} className={show === s ? "on" : ""} onClick={() => setShow(s)}>{s === "open" ? "Open" : "All"}</button>)}</div>}>
       {rows.length ? (
         <div className="table-scroll"><table>
@@ -699,13 +700,13 @@ function Subscribers({ d, reload, say }: Ctx) {
     await reload(); say("Removed");
   };
   return (
-    <Card title="Newsletter subscribers" sub={`${count(d.subs.length)} people`} right={
+    <Card icon="mail" title="Newsletter subscribers" sub={`${count(d.subs.length)} people`} right={
       <div className="controls"><Search q={q} setQ={setQ} placeholder="Search email…" />
-        <button onClick={() => download("prodxstore-subscribers.csv", [["email", "subscribed_at"], ...d.subs.map((s) => [s.email, s.created_at])])}>Export CSV</button></div>}>
+        <button onClick={() => download("prodxstore-subscribers.csv", [["email", "subscribed_at"], ...d.subs.map((s) => [s.email, s.created_at])])}><Icon name="download" size={15} />Export CSV</button></div>}>
       {rows.length ? (
         <div className="table-scroll"><table className="compact">
           <thead><tr><th>Email</th><th>Joined</th><th /></tr></thead>
-          <tbody>{rows.map((s) => <tr key={s.id}><td>{s.email}</td><td>{when(s.created_at)}</td><td className="num"><button onClick={() => void remove(s)}>Remove</button></td></tr>)}</tbody>
+          <tbody>{rows.map((s) => <tr key={s.id}><td>{s.email}</td><td>{when(s.created_at)}</td><td className="num"><button onClick={() => void remove(s)}><Icon name="trash" size={14} />Remove</button></td></tr>)}</tbody>
         </table></div>
       ) : <p className="muted">No subscribers yet.</p>}
     </Card>
@@ -724,7 +725,7 @@ function OfferForm({ d, reload, say }: Ctx) {
     setErr(null); await reload(); say("Banner saved — live on prodxstore.com");
   };
   return (
-    <Card title="Offer banner" sub="The thin bar at the top of prodxstore.com">
+    <Card icon="banner" title="Offer banner" sub="The thin bar at the top of prodxstore.com">
       <form className="form narrow" onSubmit={save}>
         <label className="check"><input type="checkbox" checked={o.enabled} onChange={(e) => setO({ ...o, enabled: e.target.checked })} /> Show the offer banner</label>
         <div className="row2">
@@ -737,7 +738,7 @@ function OfferForm({ d, reload, say }: Ctx) {
           <label className="field"><span>Button text</span><input maxLength={30} value={o.link_label} onChange={(e) => setO({ ...o, link_label: e.target.value })} /></label>
         </div>
         {err && <p className="tone-bad small">{err}</p>}
-        <div className="actions"><button className="primary-sm">Save banner</button></div>
+        <div className="actions"><button className="primary-sm"><Icon name="save" size={15} />Save banner</button></div>
       </form>
     </Card>
   );

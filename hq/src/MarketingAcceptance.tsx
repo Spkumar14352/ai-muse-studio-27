@@ -3,6 +3,7 @@ import type { Channel } from "./campaign-intelligence";
 import type { LivePilotReport } from "./marketing-live-pilot";
 import { channelLabels } from "./marketing-operation";
 import type { AcceptanceReport } from "./marketing-acceptance";
+import { Icon } from "./icons";
 
 type Api=<T>(body:Record<string,unknown>,signal?:AbortSignal)=>Promise<T>;
 export function MarketingAcceptance({jobId,api,disabled,channels}:{jobId:string;api:Api;disabled:boolean;channels:Channel[]}){
@@ -50,7 +51,7 @@ export function MarketingAcceptance({jobId,api,disabled,channels}:{jobId:string;
       <ul style={{display:"grid",gap:8}}>{report.checks.map(c=><li key={c.id}><b>{c.label} — {c.status}</b><div className="small">{c.detail}</div></li>)}</ul>
       <p><b>Next:</b> {report.nextStep}</p>
       <p className="muted small">Actual publishing is not authorized by this snapshot. Verify live account and current offer separately.</p>
-      <button disabled={disabled||busy} onClick={exportReport}>Download diagnostic snapshot (.json)</button>
+      <button disabled={disabled||busy} onClick={exportReport}><Icon name="download" size={15} />Download diagnostic snapshot (.json)</button>
       {report.outcome==="simulation-verified"&&<fieldset disabled={busy||disabled} style={{display:"grid",gap:8,minWidth:0}}><legend>Live pilot account preflight</legend>
         <label>Approved destination<select value={channel} onChange={e=>{setChannel(e.target.value as Channel|"");setLive(null);}}><option value="">Select platform</option>{channels.map(c=><option key={c} value={c}>{channelLabels[c]}</option>)}</select></label>
         <button disabled={!channel} onClick={()=>void verifyLive()}>{busy?"Checking…":"Verify exact approved account (read-only)"}</button>

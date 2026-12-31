@@ -6,6 +6,7 @@ import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { ago } from "./format";
 import { istToday } from "./Portfolio";
+import { Icon, type IconName } from "./icons";
 
 const API = ((import.meta.env.VITE_CF_API_URL as string | undefined) ?? "https://creatorflowai.prodxstore.com").replace(/\/+$/, "");
 
@@ -33,10 +34,10 @@ async function api<T = Record<string, unknown>>(action: string, extra: Record<st
   return j;
 }
 
-function Card({ title, sub, right, children }: { title: string; sub?: ReactNode; right?: ReactNode; children: ReactNode }) {
+function Card({ icon, title, sub, right, children }: { icon: IconName; title: string; sub?: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (
     <section className="card">
-      <header><div><h2>{title}</h2>{sub && <span className="muted small">{sub}</span>}</div>{right}</header>
+      <header><div><h2><Icon name={icon} size={16} />{title}</h2>{sub && <span className="muted small">{sub}</span>}</div>{right}</header>
       {children}
     </section>
   );
@@ -107,7 +108,7 @@ export function Reports() {
 
   return (
     <main className="grid">
-      <Card title="Daily business report" sub="Yesterday's numbers for every business, in a private Telegram message from the CreatorFlow bot">
+      <Card icon="send" title="Daily business report" sub="Yesterday's numbers for every business, in a private Telegram message from the CreatorFlow bot">
         <div className="settings">
           <label className="switch"><input type="checkbox" checked={s.daily_enabled}
             onChange={(e) => void save({ daily_enabled: e.target.checked }, e.target.checked ? live("the daily report") : undefined)} disabled={!!busy} />
@@ -119,24 +120,24 @@ export function Reports() {
         <div className="actions" style={{ justifyContent: "flex-start", flexWrap: "wrap" }}>
           <input type="date" value={date} max={istToday()} onChange={(e) => setDate(e.target.value)} aria-label="Report date" />
           <button onClick={() => void run("preview", async () => setPreview(await api<{ date: string; text: string }>("preview", { date })))} disabled={!!busy}>
-            {busy === "preview" ? "…" : "Preview"}</button>
+            <Icon name="view" size={15} />{busy === "preview" ? "Loading…" : "Preview"}</button>
           <button onClick={() => void run("test", async () => {
             const r = await api<{ result: { status: string; error?: string } }>("test");
             setToast(r.result.status === "sent" ? "Test message sent to your Telegram" : r.result.status === "not_linked" ? "Link your Telegram first" : `Not sent: ${r.result.error ?? r.result.status}`);
             await load();
-          })} disabled={!!busy}>{busy === "test" ? "…" : "Send me a test message"}</button>
+          })} disabled={!!busy}><Icon name="message" size={15} />{busy === "test" ? "Sending…" : "Send me a test message"}</button>
           <button className="primary" disabled={!!busy || !linkedRecipients.length} title={linkedRecipients.length ? "" : "Add a linked recipient first"}
             onClick={() => void run("send", async () => {
               if (!(await confirmDialog({ title: `Send the ${date} report now?`, body: `Goes to ${linkedRecipients.length} recipient(s) on Telegram. A day's report is only ever sent once per person.`, confirmLabel: "Send now" }))) return;
               const r = await api<{ result: Record<string, unknown> }>("send-daily", { date });
               setToast(r.result.skipped ? String(r.result.skipped) : `Sent ${r.result.sent ?? 0} · already sent ${r.result.duplicates ?? 0} · failed ${r.result.failed ?? 0}`);
               await load();
-            })}>{busy === "send" ? "…" : "Send this report now"}</button>
+            })}><Icon name="send" size={15} />{busy === "send" ? "Sending…" : "Send this report now"}</button>
         </div>
         {preview && <pre className="report-preview" aria-label={`Report preview for ${preview.date}`}>{preview.text}</pre>}
       </Card>
 
-      <Card title="Alerts" sub="Instant private messages. Each event is sent once; switching an alert on never replays older events.">
+      <Card icon="bell" title="Alerts" sub="Instant private messages. Each event is sent once; switching an alert on never replays older events.">
         <div className="settings">
           {([["alert_purchase", "Successful purchases", "Product, amount and order number. No buyer details."],
             ["alert_fulfillment_failed", "Failed fulfillment", "A paid item or delivery email failed."],
@@ -149,7 +150,7 @@ export function Reports() {
         <p className="muted small">Alerts are checked every 5 minutes; nothing is sent until a linked recipient is added below. {s.alerts_since ? `Watching events since ${new Date(s.alerts_since).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.` : ""}</p>
       </Card>
 
-      <Card title="Recipients" sub="Only these owners get financial messages — and only while they are admins with Telegram linked in a private chat">
+      <Card icon="users" title="Recipients" sub="Only these owners get financial messages — and only while they are admins with Telegram linked in a private chat">
         {recips.length ? (
           <div className="table-scroll"><table>
             <thead><tr><th>Person</th><th>Telegram</th><th>Daily</th><th>Alerts</th><th>Active</th><th /></tr></thead>
@@ -169,7 +170,7 @@ export function Reports() {
                   const { error } = await supabase.from("hq_report_recipients").delete().eq("user_id", r.user_id);
                   if (error) throw new Error(error.message);
                   await load();
-                })}>✕</button></td>
+                })}><Icon name="trash" size={15} /></button></td>
               </tr>))}</tbody>
           </table></div>
         ) : <p className="muted">No recipients yet — nothing will be sent.</p>}
@@ -185,20 +186,20 @@ export function Reports() {
             <option value="">Add an admin…</option>
             {cands.filter((c) => !recips.some((r) => r.user_id === c.user_id)).map((c) => <option key={c.user_id} value={c.user_id}>{c.email}{c.telegram_linked ? "" : " (Telegram not linked)"}</option>)}
           </select>
-          {!meRecipient?.telegram_linked && <button onClick={() => void run("link", async () => setLink(await api<{ code: string; botUsername: string | null }>("link-code")))}>Link my Telegram</button>}
+          {!meRecipient?.telegram_linked && <button onClick={() => void run("link", async () => setLink(await api<{ code: string; botUsername: string | null }>("link-code")))}><Icon name="link" size={15} />Link my Telegram</button>}
         </div>
         {link && <p className="small">Open a <b>private</b> chat with {link.botUsername ? <b>@{link.botUsername}</b> : "the CreatorFlow bot"} and send <code>/link {link.code}</code>, then refresh.</p>}
       </Card>
 
       {issues && (
-        <Card title="Operational issues" sub="Yesterday and today, live only — the same list the report uses">
+        <Card icon="warning" title="Operational issues" sub="Yesterday and today, live only — the same list the report uses">
           <ul className="issues">
             {Object.entries(issues).map(([k, n]) => <li key={k} className={n ? "tone-bad" : "muted"}>{ISSUE_LABELS[k] ?? k}: <b>{n}</b></li>)}
           </ul>
         </Card>
       )}
 
-      <Card title="Delivery history" sub="Every report, alert and test message, with its status" right={<button onClick={() => void load()}>↻</button>}>
+      <Card icon="history" title="Delivery history" sub="Every report, alert and test message, with its status" right={<button className="icon-btn" aria-label="Refresh" title="Refresh" onClick={() => void load()}><Icon name="refresh" size={16} /></button>}>
         {hist.length ? (
           <div className="table-scroll"><table>
             <thead><tr><th>When</th><th>What</th><th>To</th><th>Status</th><th>Attempts</th><th /></tr></thead>

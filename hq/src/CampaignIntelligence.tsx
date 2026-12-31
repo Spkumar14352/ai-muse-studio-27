@@ -4,6 +4,7 @@ import { buildCalendar, CHANNELS, estimateCost, istDate, ownerObservation, type 
 
 import { MarketingPilot } from "./MarketingPilot";
 import { CreativeStudio } from "./CreativeStudio";
+import { Icon } from "./icons";
 
 type LoadReports = (signal: AbortSignal) => Promise<ResearchReport[]>;
 const labels: Record<Channel, string> = { youtube_shorts: "YouTube Shorts", instagram_reels: "Instagram Reels", facebook_reels: "Facebook Reels" };
@@ -65,7 +66,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
 
   return <>
     <section className="card">
-      <header><div><h2>Campaign intelligence</h2><p className="muted small">{PRODUCTS[profile.productKey]} · draft proposals, not verified trends or publication approval.</p></div></header>
+      <header><div><h2><Icon name="idea" size={16} />Campaign intelligence</h2><p className="muted small">{PRODUCTS[profile.productKey]} · draft proposals, not verified trends or publication approval.</p></div></header>
       <div className="controls">
         <button disabled={researchBusy} onClick={() => setResearchRequest(n => n + 1)}>{researchBusy ? "Loading…" : "Load saved research"}</button>
         <a href="https://creatorflowai.prodxstore.com/research" target="_blank" rel="noopener noreferrer">Open CreatorFlow Research</a>
@@ -95,7 +96,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
         <label style={field}>Source URL<input type="url" maxLength={500} value={url} onChange={e => setUrl(e.target.value)} /></label>
         <label style={field}>Observed date (IST)<input type="date" max={istDate()} value={date} onChange={e => setDate(e.target.value)} /></label>
         <label style={field}>What you observed<textarea maxLength={500} value={note} onChange={e => setNote(e.target.value)} rows={2} /></label>
-        <button onClick={addObservation}>Add observation</button>
+        <button onClick={addObservation}><Icon name="add" size={15} />Add observation</button>
         {observationError && <p role="alert" className="tone-bad small">{observationError}</p>}
       </div>
       {observations.map(o => <div key={o.url} style={{ marginTop: 12, overflowWrap: "anywhere" }}>
@@ -105,7 +106,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
       </div>)}
     </section>
     <section className="card">
-      <header><div><h2>30-day content calendar</h2><p className="muted small">One original 30-second reel concept per day, with proposed reuse across selected destinations. Dates in IST, no scheduled posts.</p></div></header>
+      <header><div><h2><Icon name="calendar" size={16} />30-day content calendar</h2><p className="muted small">One original 30-second reel concept per day, with proposed reuse across selected destinations. Dates in IST, no scheduled posts.</p></div></header>
       <div style={{ display: "grid", gap: 10 }}>
         <label style={field}>Start date (IST)<input type="date" min={istDate()} value={start} onChange={e => setStart(e.target.value)} /></label>
         <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend>Proposed destinations</legend>
@@ -119,14 +120,14 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
       <p className="muted small">CTA for each concept: {profile.cta}. Use only verified product facts, genuine owned visuals and the confirmed destination. Calendar ideas are templates, not a claim of current popularity; review research separately.</p>
     </section>
     <section className="card">
-      <header><h2>Production budget (INR)</h2></header>
+      <header><h2><Icon name="budget" size={16} />Production budget (INR)</h2></header>
       <div style={{ display: "grid", gap: 8 }}>
         <label style={field}>Your estimated cost per unique reel (₹)<input inputMode="decimal" placeholder="Enter cost" value={cost} onChange={e => setCost(e.target.value)} /></label>
         <label style={field}>Your monthly budget (₹)<input inputMode="decimal" placeholder="Enter budget" value={budget} onChange={e => setBudget(e.target.value)} /></label>
       </div>
       {estimate ? <p><b>{money(estimate.totalPaise)}</b> for {estimate.videos} unique reels · <span className="badge">{estimate.withinBudget ? "Within entered budget" : "Over entered budget"}</span></p> : <p className="muted small">Enter valid non-negative amounts with up to two decimals for an estimate.</p>}
       <p className="muted small">Manual planning estimate, not provider pricing or a charge; include expected assets, voice, render and any contingency in your input. Reposting one reel does not multiply this estimate.</p>
-      <button className="primary" disabled={!calendar.length} onClick={exportPlan}>Export draft plan (.json)</button>
+      <button className="primary" disabled={!calendar.length} onClick={exportPlan}><Icon name="download" size={15} />Export draft plan (.json)</button>
       <p className="muted small">The calendar and observations are session-only until exported. Nothing is queued, approved or published.</p>
     </section>
     {calendar.length > 0 && <MarketingPilot key={kitId + ":" + revision + ":" + start + ":" + channels.join(",")} profile={profile} kitId={kitId} revision={revision} start={start} channels={channels} />}

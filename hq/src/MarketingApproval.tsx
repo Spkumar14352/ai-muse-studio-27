@@ -4,6 +4,7 @@ import { supabase } from "./supabase";
 import { EMPTY_CHECKS, REVIEW_CHECKS, checksComplete, parsePacket, type Binding, type Checks, type Packet, type Review } from "./marketing-approval";
 import { PRODUCTS } from "./marketing-profile";
 import type { Channel } from "./campaign-intelligence";
+import { Icon } from "./icons";
 
 const API=((import.meta.env.VITE_CF_API_URL as string|undefined)??"https://creatorflowai.prodxstore.com").replace(/\/+$/,"");
 const LABELS:Record<Channel,string>={youtube_shorts:"YouTube Shorts",instagram_reels:"Instagram Reels",facebook_reels:"Facebook Reels"};
@@ -76,7 +77,7 @@ export function MarketingApproval(){
   const visible=items.filter(i=>filter==="all"||i.status===filter);
   const planned=items.filter(i=>i.status==="approved"&&i.scheduledAt).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!));
   return <section className="card">
-    <header><div><h2>Reel approvals</h2><p className="muted small">Review completed owned renders, save platform copy, approve a specific output, or request changes. No publishing from approval; the optional live check is read-only.</p></div><button disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh queue</button></header>
+    <header><div><h2><Icon name="approve" size={16} />Reel approvals</h2><p className="muted small">Review completed owned renders, save platform copy, approve a specific output, or request changes. No publishing from approval; the optional live check is read-only.</p></div><button disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh queue</button></header>
     <div className="controls"><label>Filter <select value={filter} onChange={e=>setFilter(e.target.value)}>{["all","unreviewed","pending_review","approved","changes_requested","rejected","revoked","invalid"].map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}</select></label></div>
     <p className="muted small">Showing recent completed renders (up to 50). {items.filter(i=>i.status==="pending_review").length} pending · {items.filter(i=>i.status==="approved").length} approved</p>
     {!visible.length&&<p className="muted small">No completed renders match this filter.</p>}

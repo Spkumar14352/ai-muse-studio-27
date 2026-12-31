@@ -33,6 +33,10 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - HQ rendering integration: existing private upload + project reservation + durable worker queue, gated by explicit HQ/server flags; 1080p portrait MP4, optional owned narration, render history, cancel/retry/status. No paid provider calls or deployment. See [M4](../../docs/MARKETING_AUTOMATION_M4.md).
 - 24/24 native fixtures and actual local FFmpeg 30s/1080x1920/30fps silent synthetic smoke passed. Hosted Supabase/worker, full build and paid AI orchestration pending; M3 both Vercel previews passed before M4.
 
+## HQ icons (2026-12-31)
+- UI only, `hq/`: Lucide icons (same set as the main app) on card titles, tabs, action buttons, today's figures and publishing platforms. Social accounts page rebuilt with platform marks and coloured status badges. New free dependency in hq: `lucide-react`.
+- Evidence: hq build passes, 104/104 hq tests, all pages checked at desktop and phone widths with sample data. Pending: owner check, code review.
+
 ## HQ premium redesign (2026-12-31)
 - UI only, `hq/`: sidebar + phone bottom bar, Ctrl/⌘ K menu, ranked "Needs you" queue, Overview/Customers/System health views, Marketing split into steps, midnight blue dark and light themes, Store reloads with the refresh button. New free dependency: `@fontsource-variable/geist` (font). No database, credit, payment, auth or server changes.
 - Evidence: hq build passes, 104/104 hq node tests (3 new), pages checked at desktop/tablet/phone widths with sample data. Pending: owner check with live data, code review.
