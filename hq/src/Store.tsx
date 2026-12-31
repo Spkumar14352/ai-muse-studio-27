@@ -1,7 +1,7 @@
 // ProdXStore store management inside HQ: sales (Razorpay checkout at pay.prodxstore.com),
 // the product catalogue shown on prodxstore.com, reviews, contact messages, newsletter and offer banner.
 // All reads/writes use the admin's own session; RLS on the pxs_* tables lets only admins through.
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { ago, count, rupees } from "./format";
@@ -118,7 +118,7 @@ async function loadData(): Promise<Data> {
 // ---------- shell ----------
 const isTest = (x: { payment_env?: string | null }) => x.payment_env === "test";
 
-export function Store({ days }: { days: number }) {
+export function Store({ days, refreshed }: { days: number; refreshed?: string }) {
   const [env, setEnv] = useState<"live" | "test">("live");
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get("tab") as Tab) || "sales");
   const [d, setD] = useState<Data | null>(null);
@@ -129,6 +129,13 @@ export function Store({ days }: { days: number }) {
     try { setD(await loadData()); setError(null); } catch (e) { setError((e as Error).message); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // `refreshed` changes whenever HQ reloads its numbers (button, 5-minute timer, tab focus): reload the store with it.
+  // The first value arrives while the page is opening and is skipped, so the store isn't fetched twice.
+  const lastRefresh = useRef(refreshed);
+  useEffect(() => {
+    if (lastRefresh.current && refreshed !== lastRefresh.current) void reload();
+    lastRefresh.current = refreshed;
+  }, [refreshed, reload]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2200); return () => clearTimeout(t); }, [toast]);
 
   const pick = (t: Tab) => {
@@ -153,7 +160,7 @@ export function Store({ days }: { days: number }) {
 
   return (
     <main className="grid">
-      {env === "live" ? <StoreTiles d={view} days={days} /> : <div className="alert">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
+      {env === "live" ? <StoreTiles d={view} days={days} /> : <div className="alert info">Test mode: these are sandbox payments. They are excluded from every revenue figure and report.</div>}
       <nav className="subtabs" aria-label="Store sections">
         {TABS.map(([k, label]) => (
           <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => pick(k)}>

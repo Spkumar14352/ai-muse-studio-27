@@ -1,23 +1,48 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Metrics, DayKpi } from "./types";
 import { rupees, count, pct, delta, featureName, ago } from "./format";
+import { Icon } from "./icons";
+import { LeadsCard } from "./Leads";
+import { needsYou, type Need, type View } from "./needs-you";
 import { RevenueCostChart, FailureHeatmap, Funnel, Sparkline } from "./charts";
 
+const VIEWS: Array<[View, string]> = [["overview", "Overview"], ["customers", "Customers"], ["health", "System health"]];
+const viewFromUrl = (): View => {
+  const v = new URLSearchParams(location.search).get("view");
+  return v === "customers" || v === "health" ? v : "overview";
+};
+
 export function Dashboard({ m, name }: { m: Metrics; name: string | null }) {
+  const [view, setView] = useState<View>(viewFromUrl);
+  const show = (v: View) => {
+    setView(v);
+    const u = new URL(location.href);
+    if (v === "overview") u.searchParams.delete("view"); else u.searchParams.set("view", v);
+    history.replaceState(null, "", u);
+  };
+  const needs = needsYou(m);
+  const urgent = (v: View) => needs.filter((n) => n.view === v && n.tone !== "good").length;
   return (
     <main className="grid">
-      <FounderCard m={m} name={name} />
-      <TodayRow m={m} />
-      <Money m={m} />
-      <FeatureProfit m={m} />
-      <section className="two">
-        <HotLeads m={m} />
-        <ChurnRadar m={m} />
-      </section>
-      <Health m={m} />
-      <Payments m={m} />
-      <Support m={m} />
-      <Growth m={m} />
+      <nav className="subtabs" aria-label="CreatorFlow AI views">
+        {VIEWS.map(([k, label]) => (
+          <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => show(k)}>
+            {label}{urgent(k) > 0 && <span className="badge warn">{urgent(k)}</span>}
+          </button>
+        ))}
+      </nav>
+      {view === "overview" && <>
+        <section className="lead"><Profit m={m} /><NeedsYou needs={needs} name={name} show={show} /></section>
+        <TodayRow m={m} />
+        <FeatureProfit m={m} />
+        <Growth m={m} />
+      </>}
+      {view === "customers" && <>
+        <section className="two"><HotLeads m={m} /><ChurnRadar m={m} /></section>
+        <Checkouts m={m} />
+        <LeadsCard days={m.days} />
+      </>}
+      {view === "health" && <><Payments m={m} /><Health m={m} /><Support m={m} /></>}
     </main>
   );
 }
@@ -31,36 +56,22 @@ function Card({ title, sub, children, className }: { title: string; sub?: ReactN
   );
 }
 
-// ---- 14. Founder card: three plain sentences, computed (no AI cost). ----
-function FounderCard({ m, name }: { m: Metrics; name: string | null }) {
-  const lines: Array<{ tone: "good" | "warn" | "bad" | "info"; text: string }> = [];
-  const { today, yesterday, last_week, last_week_yesterday } = m.kpis;
-  const y = delta(yesterday.revenue, last_week_yesterday.revenue);
-  lines.push({
-    tone: yesterday.revenue > 0 ? "good" : "info",
-    text: `${rupees(yesterday.revenue)} yesterday${yesterday.revenue || last_week_yesterday.revenue ? ` (${y.text} vs same day last week)` : ""} · ${rupees(today.revenue)} so far today${last_week.revenue ? ` vs ${rupees(last_week.revenue)} last ${weekday(last_week.date)}` : ""}.`,
-  });
-  const leads = m.hot_leads.length, churn = m.churn_risk.length;
-  lines.push({
-    tone: leads ? "good" : churn ? "warn" : "info",
-    text: [leads ? `${leads} hot lead${leads > 1 ? "s" : ""} ready to buy` : "No hot leads right now", churn ? `${churn} subscription${churn > 1 ? "s" : ""} at risk` : null].filter(Boolean).join(" · ") + ".",
-  });
-  const ph = m.payments_health;
-  const topErr = m.failure_errors[0];
-  if (ph.webhook_errors > 0) {
-    const e = ph.webhook_recent_errors[0]?.error;
-    lines.push({ tone: "bad", text: `Razorpay webhooks failing (${count(ph.webhook_errors)} of ${count(ph.webhook_total)})${e ? `: ${e}` : ""}. Renewals and late payments won't be credited until this is fixed.` });
-  } else if (topErr && topErr.c >= 3) {
-    lines.push({ tone: "warn", text: `${featureName(topErr.action)} failed ${topErr.c}× in 14 days (${topErr.error}). Credits were refunded — check the provider.` });
-  } else if (m.support.waiting_now > 0) {
-    lines.push({ tone: "warn", text: `${m.support.waiting_now} support ${m.support.waiting_now > 1 ? "replies are" : "reply is"} waiting for your approval in Agent HQ.` });
-  } else {
-    lines.push({ tone: "good", text: "No payment or generation problems detected." });
-  }
+// ---- 14. What needs the owner right now, most costly first. ----
+function NeedsYou({ needs, name, show }: { needs: Need[]; name: string | null; show: (v: View) => void }) {
   return (
-    <section className="card founder">
-      <h1>Good {greeting()}{name ? `, ${name}` : ""}</h1>
-      <ul>{lines.map((l, i) => <li key={i} className={`tone-${l.tone}`}>{l.text}</li>)}</ul>
+    <section className="card needs">
+      <header><h2>Needs you</h2><span className="muted small">Good {greeting()}{name ? `, ${name}` : ""}</span></header>
+      {!needs.length ? (
+        <div className="all-clear"><Icon name="check" size={22} /><b>All clear</b><span className="muted">No payment, support or generation problems.</span></div>
+      ) : (
+        <ul>{needs.map((n) => (
+          <li key={n.id}><button onClick={() => { show(n.view); window.scrollTo(0, 0); }}>
+            <span className={`dot ${n.tone}`}><span className="sr">{n.tone === "bad" ? "Urgent:" : n.tone === "warn" ? "Check:" : "Opportunity:"}</span></span>
+            <span><b>{n.title}</b><span className="muted small">{n.detail}</span></span>
+            <Icon name="arrow" size={15} />
+          </button></li>
+        ))}</ul>
+      )}
     </section>
   );
 }
@@ -76,7 +87,7 @@ function TodayRow({ m }: { m: Metrics }) {
     { label: "Payments today", now: today.payments, before: last_week.payments, fmt: count, spark: [] },
   ];
   return (
-    <section className="tiles">
+    <section className="tiles today" aria-label="Today">
       {tiles.map((t) => {
         const d = delta(t.now, t.before);
         return (
@@ -84,7 +95,7 @@ function TodayRow({ m }: { m: Metrics }) {
             <div className="muted small">{t.label}</div>
             <div className="hero">{t.fmt(t.now)}</div>
             <div className={`delta ${d.dir}`} title={`Same day last week: ${t.fmt(t.before)}`}>
-              {d.dir === "up" ? "▲" : d.dir === "down" ? "▼" : "•"} {d.text} <span className="muted">vs last {weekday(last_week.date)}</span>
+              {d.dir === "up" ? "↑" : d.dir === "down" ? "↓" : ""} {d.text} <span className="muted">vs last {weekday(last_week.date)}</span>
             </div>
             <Sparkline values={t.spark} />
           </div>
@@ -94,24 +105,31 @@ function TodayRow({ m }: { m: Metrics }) {
   );
 }
 
-// ---- 1 + 2. True profit and month-end forecast. ----
-function Money({ m }: { m: Metrics }) {
+// ---- 1 + 2. True profit (the one number this page is about) and month-end forecast. ----
+function Profit({ m }: { m: Metrics }) {
   const t = m.totals;
   const profit = t.revenue_range - t.ai_cost_range;
   const margin = t.revenue_range > 0 ? profit / t.revenue_range : null;
   const projected = t.day_of_month > 0 ? (t.mtd_revenue / t.day_of_month) * t.days_in_month : 0;
   return (
-    <Card title="Money" sub={`Last ${m.days} days · AI cost = credits used × ${rupees(m.cost_per_credit_inr)}`} className="wide">
-      <div className="stats">
-        <Stat label="Revenue" value={rupees(t.revenue_range)} />
-        <Stat label="AI provider cost" value={rupees(t.ai_cost_range)} hint={t.admin_ai_cost_range ? `${rupees(t.admin_ai_cost_range)} of it is your own testing` : undefined} />
-        <Stat label="True profit" value={rupees(profit)} tone={profit >= 0 ? "good" : "bad"} hint={margin !== null ? `${pct(margin)} margin` : "no revenue yet"} />
-        <Stat label="This month so far" value={rupees(t.mtd_revenue)} hint={`Day ${t.day_of_month} of ${t.days_in_month}`} />
-        <Stat label="Projected month-end" value={rupees(projected)} hint="at the current daily pace" />
-        <Stat label="Paying users" value={`${count(t.paying_users)} / ${count(t.users)}`} hint={`${count(t.active_subscriptions)} active subscription${t.active_subscriptions === 1 ? "" : "s"}`} />
+    <section className="card profit">
+      <div className="profit-top">
+        <div>
+          <h2>Profit after AI costs, last {m.days} days</h2>
+          <div className={`profit-v ${profit < 0 ? "tone-bad" : ""}`}>{rupees(profit)}</div>
+          <div className="muted">{margin !== null ? `You keep ${pct(margin)} of every rupee` : "No revenue in this period yet"}</div>
+        </div>
+        <dl>
+          <div><dt>Revenue</dt><dd>{rupees(t.revenue_range)}</dd></div>
+          <div title={`Credits used × ${rupees(m.cost_per_credit_inr)}`}><dt>AI cost{t.admin_ai_cost_range ? `, ${rupees(t.admin_ai_cost_range)} your own testing` : ""}</dt><dd>{rupees(t.ai_cost_range)}</dd></div>
+          <div><dt>This month, day {t.day_of_month} of {t.days_in_month}</dt><dd>{rupees(t.mtd_revenue)}</dd></div>
+          <div title="At the current daily pace"><dt>Month-end at this pace</dt><dd>{rupees(projected)}</dd></div>
+          <div><dt>Paying users of {count(t.users)}</dt><dd>{count(t.paying_users)}</dd></div>
+          <div><dt>Active subscriptions</dt><dd>{count(t.active_subscriptions)}</dd></div>
+        </dl>
       </div>
       <RevenueCostChart daily={m.daily} />
-    </Card>
+    </section>
   );
 }
 
@@ -140,7 +158,7 @@ function FeatureProfit({ m }: { m: Metrics }) {
                 const fr = f.runs + f.failures ? f.failures / (f.runs + f.failures) : 0;
                 return (
                   <tr key={f.action}>
-                    <td>{featureName(f.action)}{p < 0 && <span className="badge bad">underpriced</span>}</td>
+                    <td>{featureName(f.action)}{p < 0 && <> <span className="badge bad">underpriced</span></>}</td>
                     <td className="num">{count(f.runs)}</td>
                     <td className="num">{count(f.credits_charged)}</td>
                     <td className="num">{rupees(f.revenue_inr)}</td>
@@ -222,7 +240,7 @@ function Payments({ m }: { m: Metrics }) {
     <Card title="Payment health" sub={`Last ${m.days} days`} className="wide">
       {p.webhook_errors > 0 && (
         <div className="alert">
-          <b>⚠ Razorpay webhooks are failing</b> — {count(p.webhook_errors)} of {count(p.webhook_total)} rejected.
+          <b>Razorpay webhooks are failing:</b> {count(p.webhook_errors)} of {count(p.webhook_total)} rejected.
           {p.webhook_recent_errors[0] && <> Latest: <code>{p.webhook_recent_errors[0].error || `HTTP ${p.webhook_recent_errors[0].http_status}`}</code> ({ago(p.webhook_recent_errors[0].created_at)}).</>}
           <div className="small">Fix: copy the webhook secret from Razorpay → Settings → Webhooks into CreatorFlow → Admin → Payment Settings.</div>
         </div>
@@ -233,16 +251,22 @@ function Payments({ m }: { m: Metrics }) {
         <Stat label="Failed" value={count(p.failed)} tone={p.failed ? "bad" : undefined} />
         <Stat label="Webhooks OK" value={`${count(p.webhook_total - p.webhook_errors)} / ${count(p.webhook_total)}`} tone={p.webhook_errors ? "bad" : "good"} />
       </div>
-      {p.stuck.length > 0 && (
-        <>
-          <h3>Abandoned checkouts (older than 1 hour) — worth a follow-up</h3>
-          <table className="compact">
-            <thead><tr><th>User</th><th>Pack / plan</th><th className="num">Amount</th><th>When</th></tr></thead>
-            <tbody>{p.stuck.map((s, i) => (
-              <tr key={i}><td>{s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : "—"}</td><td>{s.pack_id ?? "—"}</td><td className="num">{rupees(s.inr)}</td><td>{ago(s.created_at)}</td></tr>
-            ))}</tbody>
-          </table>
-        </>
+    </Card>
+  );
+}
+
+// ---- 12b. Abandoned checkouts: people to follow up with. ----
+function Checkouts({ m }: { m: Metrics }) {
+  const stuck = m.payments_health.stuck;
+  return (
+    <Card title="Abandoned checkouts" sub="Opened Razorpay more than 1 hour ago and didn't pay" className="wide">
+      {!stuck.length ? <p className="muted">Nobody left a checkout unfinished.</p> : (
+        <table className="compact">
+          <thead><tr><th>User</th><th>Pack / plan</th><th className="num">Amount</th><th>When</th></tr></thead>
+          <tbody>{stuck.map((s, i) => (
+            <tr key={i}><td>{s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : "—"}</td><td>{s.pack_id ?? "—"}</td><td className="num">{rupees(s.inr)}</td><td>{ago(s.created_at)}</td></tr>
+          ))}</tbody>
+        </table>
       )}
     </Card>
   );

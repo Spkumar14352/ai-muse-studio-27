@@ -162,7 +162,7 @@ export function Portfolio() {
           <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
-      {env === "test" && <div className="alert">Test mode: sandbox payments only. Never part of live totals or the Telegram report.</div>}
+      {env === "test" && <div className="alert info">Test mode: sandbox payments only. Never part of live totals or the Telegram report.</div>}
       {error && <div className="alert">Couldn't load the portfolio: {error}</div>}
       {tab === "overview" && p && <Overview p={p} daily={daily} registry={registry} />}
       {tab === "ledger" && <Ledger from={from} to={to} env={env} business={business || null} product={product || null} registry={registry} />}
@@ -218,7 +218,7 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
               </td>
               <td><Amount m={b.payment_fees} /></td><td><Amount m={b.discounts} /></td><td><Amount m={b.advertising} /></td>
               <td><Amount m={b.ai_usage} /></td><td><Amount m={b.other_costs} /></td>
-              <td className="num">{inr(b.net_after_known_costs_paise)}{b.cost_completeness === "partial" && <span className="badge warn">partial</span>}</td>
+              <td className="num">{inr(b.net_after_known_costs_paise)}{b.cost_completeness === "partial" && <> <span className="badge warn">partial</span></>}</td>
             </tr>))}
             {p.shared_costs.status !== "not_entered" && <tr><td><b>Shared costs</b><div className="muted small">not tied to one business</div></td><td colSpan={9} /><td className="num">−{inr(p.shared_costs.paise)}</td></tr>}
           </tbody>

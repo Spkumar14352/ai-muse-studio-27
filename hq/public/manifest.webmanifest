@@ -1,9 +1,9 @@
 {
-  "name": "CreatorFlow HQ",
-  "short_name": "CF HQ",
+  "name": "ProdXStore HQ",
+  "short_name": "ProdX HQ",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#121212",
-  "theme_color": "#121212",
+  "background_color": "#0a111c",
+  "theme_color": "#0a111c",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }
