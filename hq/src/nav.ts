@@ -20,6 +20,7 @@ export const MODULES: ModuleDef[] = [
     { id: "payments", label: "Payments", icon: "card", days: true, product: true, words: "sales invoice razorpay" },
     { id: "orders", label: "Orders", icon: "orders", product: true },
     { id: "products", label: "Products", icon: "product", product: true },
+    { id: "registry", label: "Product center", icon: "portfolio", words: "applications ecosystem registry" },
     { id: "customers", label: "Customers", icon: "users", product: true },
     { id: "followups", label: "Follow-ups", icon: "whatsapp", days: true, words: "leads churn abandoned checkout whatsapp email credits" },
     { id: "delivery", label: "Delivery", icon: "delivery", product: true, words: "download email" },
@@ -84,3 +85,4 @@ export function routeFrom(pathname: string, search = ""): Route {
   if (!mod) return HOME;
   return { module: m, page: mod.pages.some((x) => x.id === p) ? p : mod.pages[0].id };
 }
+

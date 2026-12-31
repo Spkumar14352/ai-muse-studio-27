@@ -1,7 +1,7 @@
 // Portfolio: every ProdX business in one view. All totals are computed on the server
 // (hq_portfolio / hq_daily / hq_ledger_page, admin-only) so payments seen in two systems
 // are counted once, test payments are kept apart, and missing data is shown as missing.
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { count } from "./format";
@@ -119,19 +119,22 @@ export function Portfolio({ filter }: { filter: SalesFilter }) {
   }, []);
   useEffect(() => { void loadRegistry(); }, [loadRegistry]);
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++request.current;
     setLoading(true);
     try {
       const [pf, d] = await Promise.all([
         fetchPortfolio(from, to, env, business || null, product || null),
-        supabase.rpc("hq_daily", { p_from: from, p_to: to, p_env: env, p_business: business || null }),
+        product ? Promise.resolve(null) : supabase.rpc("hq_daily", { p_from: from, p_to: to, p_env: env, p_business: business || null }),
       ]);
-      if (d.error) throw new Error(d.error.message);
-      setP(pf); setDaily((d.data ?? []) as typeof daily); setError(null);
-    } catch (e) { setError((e as Error).message); }
-    setLoading(false);
+      if (seq !== request.current) return;
+      if (d?.error) throw new Error(d.error.message);
+      setP(pf); setDaily((d?.data ?? []) as typeof daily); setError(null);
+    } catch (e) { if (seq === request.current) setError((e as Error).message); }
+    if (seq === request.current) setLoading(false);
   }, [from, to, env, business, product]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setP(null); setDaily([]); void load(); return () => { ++request.current; }; }, [load]);
 
   return (
     <main className="grid">
@@ -144,11 +147,11 @@ export function Portfolio({ filter }: { filter: SalesFilter }) {
             <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
             <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} aria-label="To" />
           </>}
-          <select value={business} onChange={(e) => { setBusiness(e.target.value); setProduct(""); }} aria-label="Business">
+          <select value={business} disabled={filter.kind !== "all"} onChange={(e) => { setBusiness(e.target.value); setProduct(""); }} aria-label="Business">
             <option value="">All businesses</option>
             {registry.filter((b) => b.status !== "archived").map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <select value={product} onChange={(e) => setProduct(e.target.value)} aria-label="Product" disabled={!!business && business !== "prodx-digital" && !products.length}>
+          <select value={product} onChange={(e) => setProduct(e.target.value)} aria-label="Product" disabled={filter.kind !== "all" || (!!business && business !== "prodx-digital" && !products.length)}>
             <option value="">All products</option>
             {products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
@@ -165,9 +168,10 @@ export function Portfolio({ filter }: { filter: SalesFilter }) {
           <button key={k} className={tab === k ? "on" : ""} aria-pressed={tab === k} onClick={() => setTab(k)}><Icon name={icon} size={15} />{l}</button>
         ))}
       </nav>
+      {filter.kind !== "all" && <p className="muted small">Revenue and transactions follow the global product selector. Costs and business configuration are portfolio-wide.</p>}
       {env === "test" && <div className="alert info">Test mode: sandbox payments only. Never part of live totals or the Telegram report.</div>}
       {error && <div className="alert">Couldn't load the portfolio: {error}</div>}
-      {tab === "overview" && p && <Overview p={p} daily={daily} registry={registry} />}
+      {tab === "overview" && p && <Overview p={p} daily={daily} registry={registry} productScoped={!!product} />}
       {tab === "ledger" && <Ledger from={from} to={to} env={env} business={business || null} product={product || null} registry={registry} />}
       {tab === "costs" && <Costs from={from} to={to} registry={registry} say={setToast} onChange={load} />}
       {tab === "businesses" && <Businesses registry={registry} products={products} say={setToast} reload={async () => { await loadRegistry(); await load(); }} />}
@@ -177,7 +181,7 @@ export function Portfolio({ filter }: { filter: SalesFilter }) {
 }
 
 // ---------- overview ----------
-function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ date: string; business_id: string; gross_paise: number; refunds_paise: number; net_paise: number }>; registry: Business[] }) {
+function Overview({ p, daily, registry, productScoped }: { productScoped: boolean; p: PortfolioData; daily: Array<{ date: string; business_id: string; gross_paise: number; refunds_paise: number; net_paise: number }>; registry: Business[] }) {
   const t = p.totals;
   const knownCosts = p.businesses.every((b) => b.cost_completeness === "complete") && p.shared_costs.status !== "not_entered";
   const afterCosts = p.businesses.reduce((s, b) => s + b.net_after_known_costs_paise, 0) - (p.shared_costs.paise ?? 0);
@@ -233,7 +237,7 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
           </ul>
         )}
       </Card>
-      {p.subscriptions && (
+      {!productScoped && p.subscriptions && (
         <Card icon="repeat" title="Subscriptions" sub="Recurring CreatorFlowAI plans, separate from one-time product sales">
           <div className="tiles">
             <div className="tile"><span className="muted small">Active paid plans</span><span className="hero">{count(p.subscriptions.active_by_plan.reduce((n, x) => n + Number(x.count), 0))}</span>
@@ -246,7 +250,7 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
         </Card>
       )}
       <Card icon="bars" title="By day" sub="Revenue per IST calendar day">
-        {days.length ? (
+        {productScoped ? <p className="muted">Daily product totals are not available. Use Transactions for product-level records.</p> : days.length ? (
           <div className="daybars" role="list">
             {days.map(([d, v]) => (
               <div key={d} className="daybar" role="listitem" title={`${d}: ${inr(v.gross)} revenue, ${inr(v.net)} net`}>
@@ -256,11 +260,11 @@ function Overview({ p, daily, registry }: { p: PortfolioData; daily: Array<{ dat
             ))}
           </div>
         ) : <p className="muted">No revenue in this period.</p>}
-        <details className="small"><summary className="muted">Table</summary>
+        {!productScoped && <details className="small"><summary className="muted">Table</summary>
           <table className="compact"><thead><tr><th>Date</th><th>Business</th><th className="num">Revenue</th><th className="num">Refunds</th><th className="num">Net</th></tr></thead>
             <tbody>{daily.map((r) => <tr key={`${r.date}-${r.business_id}`}><td>{r.date}</td><td>{nameOf(r.business_id)}</td><td className="num">{inr(r.gross_paise)}</td><td className="num">{inr(r.refunds_paise)}</td><td className="num">{inr(r.net_paise)}</td></tr>)}</tbody>
           </table>
-        </details>
+        </details>}
       </Card>
     </>
   );
@@ -455,3 +459,4 @@ function Businesses({ registry, products, say, reload }: { registry: Business[];
     </>
   );
 }
+

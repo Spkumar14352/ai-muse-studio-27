@@ -18,18 +18,18 @@ type Totals = { range: PortfolioData; before: PortfolioData; today: PortfolioDat
 type Day = { date: string; business_id: string; gross_paise: number };
 const inr = (p: number) => rupees(p / 100);
 
-export function Executive({ m, metricsFailed, ops, days, product, setScope, filter, store, name, go, refreshed }: {
-  m: Metrics | null; metricsFailed: boolean; ops: Ops; days: number; product: StoreProductRef | undefined; setScope: (s: Scope) => void; filter: SalesFilter; store: StoreProductRef[] | null; name: string | null; go: Go; refreshed: number;
+export function Executive({ scope, m, metricsFailed, ops, days, product, setScope, filter, store, name, go, refreshed }: {
+  scope: Scope; m: Metrics | null; metricsFailed: boolean; ops: Ops; days: number; product: StoreProductRef | undefined; setScope: (s: Scope) => void; filter: SalesFilter; store: StoreProductRef[] | null; name: string | null; go: Go; refreshed: number;
 }) {
   const [t, setT] = useState<Totals | null>(null);
   const [daily, setDaily] = useState<Day[] | null>(null);
-  const [byProduct, setByProduct] = useState<Partial<Record<string, number>>>({});
+  const [byProduct, setByProduct] = useState<Partial<Record<string, number | null>>>({});
   const [error, setError] = useState<string | null>(null);
   const shown = useRef("");
-  const chosen = product?.id ?? "all";
+  const chosen = scope;
 
   useEffect(() => {
-    if (!refreshed) return; // products and numbers are still arriving; the first load follows
+    if (!refreshed || filter.kind === "unavailable") { setT(null); setDaily(null); return; } // Never query an unresolved scope
     let alive = true;
     // Clear old figures when the question changes, but keep them on screen during a refresh.
     const key = `${chosen}:${days}`;
@@ -50,13 +50,14 @@ export function Executive({ m, metricsFailed, ops, days, product, setScope, filt
     return () => { alive = false; };
     // `filter` is derived from the chosen product and the products loaded with each refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosen, days, refreshed]);
+  }, [chosen, days, refreshed, filter]);
 
   useEffect(() => {
     if (!store || !refreshed) return;
     let alive = true;
     void Promise.all(store.filter((x) => x.is_active).map(async (x) => {
-      const f = salesFilter(x);
+      const f = salesFilter(x.id, store);
+      if (f.kind === "unavailable") return [x.id, null] as const;
       return [x.id, (await fetchPortfolio(istToday(-(days - 1)), istToday(), "live", businessArg(f), productArg(f))).totals.gross_paise] as const;
     })).then((rows) => { if (alive) setByProduct(Object.fromEntries(rows)); }).catch(() => { /* the KPI row reports the error */ });
     return () => { alive = false; };
@@ -68,8 +69,9 @@ export function Executive({ m, metricsFailed, ops, days, product, setScope, filt
     for (const r of daily ?? []) byDay.set(r.date, (byDay.get(r.date) ?? 0) + r.gross_paise / 100);
     return [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, a]) => ({ date, a }));
   }, [daily]);
-  const loading = !t && !error;
-  const blank = error ? "—" : "…";
+  const unavailable = filter.kind === "unavailable";
+  const loading = !t && !error && !unavailable;
+  const blank = error || unavailable ? "—" : "…";
   const products = (store ?? []).filter((x) => x.is_active).sort((a, b) => Number(onWebsite(b)) - Number(onWebsite(a)));
   const activeProducts = store?.filter(onWebsite).length;
   const kpis: Array<{ icon: IconName; color: string; label: string; value: string; note: string; now?: number; before?: number; to: string }> = [
@@ -77,14 +79,15 @@ export function Executive({ m, metricsFailed, ops, days, product, setScope, filt
       note: t ? `${inr(t.today.totals.gross_paise)} today, ${inr(t.month.totals.gross_paise)} this month` : "", now: t?.range.totals.gross_paise, before: t?.before.totals.gross_paise, to: "/commerce/revenue" },
     { icon: "bag", color: "var(--series-1)", label: `Paid orders, ${days} days`, value: t ? count(t.range.totals.paid_orders) : blank,
       note: t ? `${inr(t.range.totals.refunds_paise)} refunded` : "", now: t?.range.totals.paid_orders, before: t?.before.totals.paid_orders, to: "/commerce/orders" },
-    { icon: "product", color: "#a855f7", label: "Products on prodxstore.com", value: store ? count(activeProducts ?? 0) : "…", note: store ? `${count(store.length)} in your catalogue` : "", to: "/commerce/products" },
-    { icon: "reel", color: "var(--warn)", label: "Reels awaiting approval", value: ops.reels ? count(ops.reels.pending) : ops.reels === null ? "—" : "…",
+    { icon: "product", color: "#a855f7", label: "All products on prodxstore.com", value: store ? count(activeProducts ?? 0) : "…", note: store ? `${count(store.length)} in your catalogue` : "", to: "/commerce/products" },
+    { icon: "reel", color: "var(--warn)", label: "All reels awaiting approval", value: ops.reels ? count(ops.reels.pending) : ops.reels === null ? "—" : "…",
       note: ops.reels ? `${count(ops.reels.unreviewed)} finished, not reviewed yet` : ops.reels === null ? "Couldn't be checked" : "", to: "/publishing/approvals" },
   ];
   const needs = [...(m ? needsYou(m) : []), ...opsNeeds(ops)].sort((a, b) => RANK[a.tone] - RANK[b.tone]);
 
   return (
     <main className="grid">
+      {filter.kind === "unavailable" && <p className="alert" role="status">{filter.reason}</p>}
       {error && <div className="alert">Couldn't load revenue: {error}</div>}
       <section className="kpis" aria-label="Key numbers">
         {kpis.map((k) => (
@@ -97,8 +100,8 @@ export function Executive({ m, metricsFailed, ops, days, product, setScope, filt
         ))}
       </section>
       <section className="lead">
-        <Card icon="bars" title="Revenue by day" sub={product?.name ?? "All businesses, live payments"}>
-          {loading ? <div className="skel chart" /> : filter.kind === "product" ? <p className="muted">Daily figures are recorded per business, not per product. See each sale in <button className="link" onClick={() => go("/commerce/payments")}>Payments</button>.</p>
+        <Card icon="bars" title="Revenue by day" sub={product?.name ?? (scope === "all" ? "All businesses, live payments" : "Selected application")}>
+          {unavailable ? <p className="muted">No verified sales source.</p> : loading ? <div className="skel chart" /> : filter.kind === "product" ? <p className="muted">Daily figures are recorded per business, not per product. See each sale in <button className="link" onClick={() => go("/commerce/payments")}>Payments</button>.</p>
             : error ? <p className="muted">Not available right now.</p> : <DayChart rows={chart} a="Revenue" />}
         </Card>
         {m ? <NeedsYou needs={needs} name={name} go={go} /> : metricsFailed ? <Card icon="inbox" title="Needs you"><p className="muted">Couldn't be checked. Use Try again above.</p></Card> : <div className="skel tall" />}
@@ -112,7 +115,7 @@ export function Executive({ m, metricsFailed, ops, days, product, setScope, filt
               <li key={x.id}><button aria-pressed={on} onClick={() => { setScope(on ? "all" : x.id); window.scrollTo(0, 0); }}>
                 <Mark icon={look.icon} color={look.color} />
                 <span><b>{x.name}</b><span className={`small ${onWebsite(x) ? "muted" : "tone-warn"}`}>{onWebsite(x) && x.coming_soon ? "On prodxstore.com, coming soon" : placeOf(x)}</span></span>
-                <span className="row-value">{byProduct[x.id] === undefined ? "…" : inr(byProduct[x.id]!)}</span>
+                <span className="row-value">{byProduct[x.id] === null ? "Not connected" : byProduct[x.id] === undefined ? "…" : inr(byProduct[x.id]!)}</span>
                 {on ? <Icon name="check" size={16} /> : <Icon name="arrow" size={15} />}
               </button></li>
             );
@@ -161,3 +164,4 @@ export function Summary({ m }: { m: Metrics | null }) {
     </main>
   );
 }
+
