@@ -348,3 +348,61 @@ test("M7 offline pilot approves, simulates once, reports no external metrics and
   assert.equal(networkCalls,0);
  } finally {globalThis.fetch=savedFetch;}
 }));
+
+import type { AcceptanceReport } from "../src/marketing-acceptance.ts";
+const acceptanceRequest={action:"approval-acceptance",jobId};
+async function acceptance(f:ReturnType<typeof fixture>):Promise<AcceptanceReport>{
+ const res=await f.call(acceptanceRequest);assert.equal(res.status,200);
+ return res.body.report as AcceptanceReport;
+}
+const checkStatus=(r:AcceptanceReport,id:string)=>r.checks.find(c=>c.id===id)?.status;
+test("M9 owner-only read-only diagnostic: no approval, no simulation, no real authorization",async()=>{
+ const f=fixture();
+ assert.equal((await f.call(acceptanceRequest,project)).status,404);
+ const before=structuredClone(f.tables);
+ const r=await acceptance(f);
+ assert.equal(r.outcome,"action-required");assert.equal(r.actualPublishingAuthorized,false);
+ assert.equal(checkStatus(r,"source"),"pass");assert.equal(checkStatus(r,"object"),"pass");
+ assert.equal(checkStatus(r,"approval"),"pending");assert.equal(checkStatus(r,"simulation"),"pending");
+ assert.deepEqual(f.tables,before);
+});
+test("M9 complete current simulation is verified without fetching or writing credentials",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);
+ assert.equal((await f.call(queueRequest)).status,200);
+ assert.equal(checkStatus(await acceptance(f),"simulation"),"pending");
+ assert.equal((await f.call(runRequest)).status,200);
+ const before=structuredClone(f.tables);
+ const original=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw new Error("network blocked");};
+ try{
+  const r=await acceptance(f);assert.equal(r.outcome,"simulation-verified");
+  assert.equal(r.actualPublishingAuthorized,false);assert.equal(r.reviewRevision,2);assert.equal(r.scheduleRevision,2);
+  assert.equal(checkStatus(r,"live-provider"),"pending");assert.equal(checkStatus(r,"publication"),"pending");
+  const json=JSON.stringify(r);for(const secret of ["fixture-cipher","fixture-channel","fixture-client","example.com/fixture.mp4",destinationId])assert.ok(!json.includes(secret));
+  assert.equal(calls,0);assert.deepEqual(f.tables,before);
+ }finally{globalThis.fetch=original;}
+}));
+test("M9 current approval alone or revoked approval cannot validate simulation",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);assert.equal((await acceptance(f)).outcome,"action-required");
+ assert.equal((await f.call(queueRequest)).status,200);assert.equal((await f.call(runRequest)).status,200);
+ assert.equal((await f.call({action:"approval-revoke",jobId,expectedRevision:2,note:"Manual revocation"})).status,200);
+ const r=await acceptance(f);assert.equal(r.outcome,"action-required");assert.equal(checkStatus(r,"simulation"),"blocked");
+}));
+test("M9 stale brief, missing storage and changed stored account invalidate previous success",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);await f.call(queueRequest);await f.call(runRequest);
+ f.tables.platform_connections[0].account_id="changed";
+ let r=await acceptance(f);assert.equal(r.outcome,"action-required");assert.equal(checkStatus(r,"destinations"),"blocked");
+ f.tables.platform_connections[0].account_id="fixture-channel";f.removeStorage();
+ r=await acceptance(f);assert.equal(r.outcome,"action-required");assert.equal(checkStatus(r,"object"),"blocked");
+ f.tables.brand_kits[0].updated_at="changed";
+ r=await acceptance(f);assert.equal(checkStatus(r,"source"),"blocked");assert.equal(r.outcome,"action-required");
+}));
+test("M9 mismatched history, exhausted attempts and future time are not success",()=>withTestKey(async()=>{
+ const f=fixture();setupSchedule(f);await approveFixture(f);await f.call(queueRequest);await f.call(runRequest);
+ const record=f.job.output_metadata.hq_dry_run as DryRun;
+ record.history[record.history.length-1].action="block";
+ assert.equal(checkStatus(await acceptance(f),"simulation"),"blocked");
+ record.status="blocked";record.attempts=5;
+ assert.match((await acceptance(f)).nextStep,/fresh render/);
+ record.attempts=1;record.dueAt=new Date(Date.now()+3600000).toISOString();
+ assert.equal(checkStatus(await acceptance(f),"simulation"),"pending");
+}));

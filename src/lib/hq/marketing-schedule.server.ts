@@ -44,6 +44,17 @@ export async function scheduleOptions(db:any,owner:string):Promise<Reply>{
     return ok({workerEnabled:workerAvailableFor(owner),accounts:accounts.map(a=>({id:a.id,platform:a.platform,label:a.account_label??"Unnamed account",eligible:eligible(a,providers,Date.now())}))});
   }catch{return fail("Social account records unavailable",503);}
 }
+// Read-only recheck, shares exact eligibility rules with the actual simulation.
+export async function storedDestinationsCurrent(db:any,owner:string,record:DryRun,review:Review):Promise<boolean>{
+  const channels=review.packet.platforms.map(p=>p.channel);
+  if(record.destinations.length!==channels.length||channels.some(channel=>!record.destinations.some(d=>d.channel===channel)))return false;
+  const {accounts,providers}=await ownedAccounts(db,owner);
+  const now=Date.now();
+  return record.destinations.every(d=>{
+    const a=accounts.find(x=>x.id===d.connectionId&&x.platform===PLATFORM[d.channel]);
+    return !!a&&a.account_id===d.accountId&&eligible(a,providers,now);
+  });
+}
 type Job={id:string;output_path:string|null;lease_id:string|null;completed_at:string|null;output_metadata:unknown};
 type Context=()=>Promise<{binding:Binding}>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

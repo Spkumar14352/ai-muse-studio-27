@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MarketingAcceptance } from "./MarketingAcceptance";
 import { supabase } from "./supabase";
 import { EMPTY_CHECKS, REVIEW_CHECKS, checksComplete, parsePacket, type Binding, type Checks, type Packet, type Review } from "./marketing-approval";
 import { PRODUCTS } from "./marketing-profile";
@@ -93,6 +94,7 @@ export function MarketingApproval(){
           <p className="muted small">Preview links expire. Reload review to refresh the link. Technical metadata is not a publishing approval.</p>
         </div>
       </div>
+      <MarketingAcceptance key={detail.jobId + ":" + (current?.revision??0)} jobId={detail.jobId} api={api} disabled={busy||dirty} />
       <fieldset disabled={busy||!canEdit} style={{border:"1px solid var(--border,#7775)",padding:12,margin:"12px 0",minWidth:0,display:"grid",gap:10}}>
         <legend>Platform publishing packet</legend>
         <p className="muted small">Select targets and edit copy. Titles are internal labels where a platform does not support titles.</p>
