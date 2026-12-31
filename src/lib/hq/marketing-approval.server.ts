@@ -24,7 +24,7 @@ function recordMatches(r:Review,j:Job):boolean{
 
 // Existing render table is service-role only; never use user-editable projects metadata as approval authority.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function marketingApproval(db:any,owner:string,body:Record<string,unknown>,catalog:Pick<Catalog,"businesses"|"products">):Promise<Reply>{
+export async function marketingApproval(db:any,owner:string,body:Record<string,unknown>,catalog:Pick<Catalog,"businesses"|"products">,execution:"manual"|"worker"="manual"):Promise<Reply>{
   const action=body.action;
   const query=()=>db.from("professional_render_jobs").select("id,project_id,manifest,status,output_path,output_metadata,lease_id,completed_at,created_at").eq("user_id",owner).eq("status","completed");
   if(action==="schedule-options")return scheduleOptions(db,owner);
@@ -80,7 +80,7 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
     if(storageError)return false;
     return (objects??[]).some((o:{name:string;metadata?:{size?:number;mimetype?:string}})=>o.name===job.lease_id+".mp4"&&Number(o.metadata?.size)===Number(obj(job.output_metadata).bytes)&&o.metadata?.mimetype==="video/mp4");
   };
-  if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists);
+  if(typeof action==="string"&&action.startsWith("schedule-"))return marketingSchedule(db,owner,body,job,current,context,objectExists,execution);
   if(action==="approval-detail"){
     let source:Awaited<ReturnType<typeof context>>|null=null,blocker="";
     try{source=await context();}catch(e){blocker=e instanceof Error?e.message:"Brief unavailable";}
@@ -118,4 +118,5 @@ export async function marketingApproval(db:any,owner:string,body:Record<string,u
   if(!updated)return fail("Review changed concurrently; reload before deciding",409);
   return ok({review:next});
 }
+
 
