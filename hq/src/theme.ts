@@ -1,15 +1,28 @@
-// Dark by default; the owner's choice is remembered on this device. index.html applies it before first paint.
-import { useCallback, useState } from "react";
-export type Theme = "dark" | "light";
+// Dark by default. "System" follows the device. index.html applies the choice before first paint.
+import { useCallback, useEffect, useState } from "react";
+export type ThemeChoice = "dark" | "light" | "system";
+const media = () => window.matchMedia("(prefers-color-scheme: light)");
 
-export function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === "light" ? "light" : "dark"));
-  const toggle = useCallback(() => {
-    const next: Theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    document.documentElement.dataset.theme = next;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "light" ? "#f4f7fb" : "#0a111c");
+function saved(): ThemeChoice {
+  try { const v = localStorage.getItem("hq-theme"); return v === "light" || v === "system" ? v : "dark"; } catch { return "dark"; }
+}
+function apply(choice: ThemeChoice) {
+  const theme = choice === "system" ? (media().matches ? "light" : "dark") : choice;
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f1f5f9" : "#0b1120");
+}
+
+export function useTheme(): [ThemeChoice, (next: ThemeChoice) => void] {
+  const [choice, setChoice] = useState<ThemeChoice>(saved);
+  useEffect(() => {
+    apply(choice);
+    if (choice !== "system") return;
+    const m = media(), follow = () => apply("system");
+    m.addEventListener("change", follow); return () => m.removeEventListener("change", follow);
+  }, [choice]);
+  const pick = useCallback((next: ThemeChoice) => {
     try { localStorage.setItem("hq-theme", next); } catch { /* private mode: applies to this visit only */ }
-    setTheme(next);
+    setChoice(next);
   }, []);
-  return [theme, toggle];
+  return [choice, pick];
 }

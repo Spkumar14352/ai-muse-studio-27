@@ -1,50 +1,18 @@
 import { useState, type ReactNode } from "react";
 import type { Metrics, DayKpi } from "./types";
 import { rupees, count, pct, delta, featureName, ago } from "./format";
-import { LeadsCard } from "./Leads";
-import { needsYou, type Need, type View } from "./needs-you";
+import type { Need } from "./needs-you";
 import { RevenueCostChart, FailureHeatmap, Funnel, Sparkline } from "./charts";
 import { Icon, type IconName } from "./icons";
 
-const VIEWS: Array<[View, string, IconName]> = [["overview", "Overview", "bars"], ["customers", "Customers", "users"], ["health", "System health", "gauge"]];
-const viewFromUrl = (): View => {
-  const v = new URLSearchParams(location.search).get("view");
-  return v === "customers" || v === "health" ? v : "overview";
-};
+type Go = (path: string) => void;
 
-export function Dashboard({ m, name }: { m: Metrics; name: string | null }) {
-  const [view, setView] = useState<View>(viewFromUrl);
-  const show = (v: View) => {
-    setView(v);
-    const u = new URL(location.href);
-    if (v === "overview") u.searchParams.delete("view"); else u.searchParams.set("view", v);
-    history.replaceState(null, "", u);
-  };
-  const needs = needsYou(m);
-  const urgent = (v: View) => needs.filter((n) => n.view === v && n.tone !== "good").length;
-  return (
-    <main className="grid">
-      <nav className="subtabs" aria-label="CreatorFlow AI views">
-        {VIEWS.map(([k, label, icon]) => (
-          <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => show(k)}>
-            <Icon name={icon} size={15} />{label}{urgent(k) > 0 && <span className="badge warn">{urgent(k)}</span>}
-          </button>
-        ))}
-      </nav>
-      {view === "overview" && <>
-        <section className="lead"><Profit m={m} /><NeedsYou needs={needs} name={name} show={show} /></section>
-        <TodayRow m={m} />
-        <FeatureProfit m={m} />
-        <Growth m={m} />
-      </>}
-      {view === "customers" && <>
-        <section className="two"><HotLeads m={m} /><ChurnRadar m={m} /></section>
-        <Checkouts m={m} />
-        <LeadsCard days={m.days} />
-      </>}
-      {view === "health" && <><Payments m={m} /><Health m={m} /><Support m={m} /></>}
-    </main>
-  );
+/** CreatorFlow AI's own numbers: profit, today, and which features make money. */
+export function AppSales({ m }: { m: Metrics }) {
+  return <main className="grid"><Profit m={m} /><TodayRow m={m} /><FeatureProfit m={m} /></main>;
+}
+export function SystemHealth({ m }: { m: Metrics }) {
+  return <main className="grid"><Payments m={m} /><Health m={m} /><Support m={m} /></main>;
 }
 
 function Card({ icon, title, sub, children, className }: { icon: IconName; title: string; sub?: ReactNode; children: ReactNode; className?: string }) {
@@ -57,27 +25,30 @@ function Card({ icon, title, sub, children, className }: { icon: IconName; title
 }
 
 // ---- 14. What needs the owner right now, most costly first. ----
-function NeedsYou({ needs, name, show }: { needs: Need[]; name: string | null; show: (v: View) => void }) {
+export function NeedsYou({ needs, name, go }: { needs: Need[]; name: string | null; go: Go }) {
+  const [all, setAll] = useState(false);
+  const shown = all || needs.length <= 6 ? needs : needs.slice(0, 5);
   return (
     <section className="card needs">
       <header><h2><Icon name="inbox" size={16} />Needs you</h2><span className="muted small">Good {greeting()}{name ? `, ${name}` : ""}</span></header>
       {!needs.length ? (
         <div className="all-clear"><Icon name="check" size={22} /><b>All clear</b><span className="muted">No payment, support or generation problems.</span></div>
       ) : (
-        <ul>{needs.map((n) => (
-          <li key={n.id}><button onClick={() => { show(n.view); window.scrollTo(0, 0); }}>
+        <><ul>{shown.map((n) => (
+          <li key={n.id}><button onClick={() => go(n.to)}>
             <span className={`dot ${n.tone}`}><span className="sr">{n.tone === "bad" ? "Urgent:" : n.tone === "warn" ? "Check:" : "Opportunity:"}</span></span>
             <span><b>{n.title}</b><span className="muted small">{n.detail}</span></span>
             <Icon name="arrow" size={15} />
           </button></li>
         ))}</ul>
+        {shown.length < needs.length && <button className="ghost" onClick={() => setAll(true)}>Show {needs.length - shown.length} more</button>}</>
       )}
     </section>
   );
 }
 
 // ---- 3. Today vs same weekday last week. ----
-function TodayRow({ m }: { m: Metrics }) {
+export function TodayRow({ m }: { m: Metrics }) {
   const { today, last_week } = m.kpis;
   const series = (k: keyof Omit<DayKpi, "date">) => m.daily.slice(-14).map((d) => (d as unknown as Record<string, number>)[k] ?? 0);
   const tiles: Array<{ icon: IconName; label: string; now: number; before: number; fmt: (v: number) => string; spark: number[] }> = [
@@ -176,46 +147,6 @@ function FeatureProfit({ m }: { m: Metrics }) {
   );
 }
 
-// ---- 5. Hot leads. ----
-function HotLeads({ m }: { m: Metrics }) {
-  return (
-    <Card icon="flame" title="Hot leads" sub="Active in the last 14 days and low on credits">
-      {!m.hot_leads.length ? <p className="muted">Nobody is close to running out right now.</p> : (
-        <table>
-          <thead><tr><th>User</th><th className="num">Credits left</th><th>Last active</th></tr></thead>
-          <tbody>{m.hot_leads.map((l) => (
-            <tr key={l.email}>
-              <td><a href={`mailto:${l.email}`}>{l.email}</a><div className="muted small">{l.reason}{l.paid_total ? ` · paid ${rupees(l.paid_total)}` : ""}</div></td>
-              <td className="num">{count(l.credits)}</td>
-              <td>{ago(l.last_active)}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
-    </Card>
-  );
-}
-
-// ---- 6. Churn radar. ----
-function ChurnRadar({ m }: { m: Metrics }) {
-  return (
-    <Card icon="churn" title="Churn radar" sub="Payment problems, auto-renew off, or renewing within 7 days">
-      {!m.churn_risk.length ? <p className="muted">No subscriptions at risk.</p> : (
-        <table>
-          <thead><tr><th>User</th><th>Why</th><th>Renews</th></tr></thead>
-          <tbody>{m.churn_risk.map((c) => (
-            <tr key={c.email}>
-              <td><a href={`mailto:${c.email}`}>{c.email}</a><div className="muted small">{c.plan_name ?? "—"}</div></td>
-              <td><span className={`badge ${c.reason === "payment problem" ? "bad" : "warn"}`}>{c.reason}</span></td>
-              <td>{c.renews_at || c.expires_at ? new Date((c.renews_at ?? c.expires_at)!).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
-    </Card>
-  );
-}
-
 // ---- 11. Failure heatmap + top errors. ----
 function Health({ m }: { m: Metrics }) {
   return (
@@ -255,23 +186,6 @@ function Payments({ m }: { m: Metrics }) {
   );
 }
 
-// ---- 12b. Abandoned checkouts: people to follow up with. ----
-function Checkouts({ m }: { m: Metrics }) {
-  const stuck = m.payments_health.stuck;
-  return (
-    <Card icon="cart" title="Abandoned checkouts" sub="Opened Razorpay more than 1 hour ago and didn't pay" className="wide">
-      {!stuck.length ? <p className="muted">Nobody left a checkout unfinished.</p> : (
-        <table className="compact">
-          <thead><tr><th>User</th><th>Pack / plan</th><th className="num">Amount</th><th>When</th></tr></thead>
-          <tbody>{stuck.map((s, i) => (
-            <tr key={i}><td>{s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : "—"}</td><td>{s.pack_id ?? "—"}</td><td className="num">{rupees(s.inr)}</td><td>{ago(s.created_at)}</td></tr>
-          ))}</tbody>
-        </table>
-      )}
-    </Card>
-  );
-}
-
 // ---- 13. Support pulse. ----
 function Support({ m }: { m: Metrics }) {
   const s = m.support;
@@ -300,7 +214,7 @@ function Support({ m }: { m: Metrics }) {
 }
 
 // ---- 7 + 8. Funnel and sources (tracking starts with this release). ----
-function Growth({ m }: { m: Metrics }) {
+export function Growth({ m }: { m: Metrics }) {
   const f = m.funnel;
   const since = f.tracking_since ? new Date(f.tracking_since).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
   return (

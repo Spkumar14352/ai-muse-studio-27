@@ -11,7 +11,8 @@ const labels: Record<Channel, string> = { youtube_shorts: "YouTube Shorts", inst
 const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(paise / 100);
 const field = { display: "grid", gap: 5 } as const;
 
-export function CampaignIntelligence({ profile, kitId, revision, loadReports }: { profile: Profile; kitId: string; revision: string; loadReports: LoadReports }) {
+/** Research, calendar and studio share one plan, so all three stay mounted and `screen` picks which is visible. */
+export function CampaignIntelligence({ profile, kitId, revision, loadReports, screen }: { profile: Profile; kitId: string; revision: string; loadReports: LoadReports; screen: "campaigns" | "calendar" | "studio" }) {
   const [reports, setReports] = useState<ResearchReport[]>([]);
   const [researchBusy, setResearchBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -65,7 +66,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
   };
 
   return <>
-    <section className="card">
+    <section className="card" hidden={screen !== "campaigns"}>
       <header><div><h2><Icon name="idea" size={16} />Campaign intelligence</h2><p className="muted small">{PRODUCTS[profile.productKey]} · draft proposals, not verified trends or publication approval.</p></div></header>
       <div className="controls">
         <button disabled={researchBusy} onClick={() => setResearchRequest(n => n + 1)}>{researchBusy ? "Loading…" : "Load saved research"}</button>
@@ -105,7 +106,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
         <button onClick={() => setObservations(v => v.filter(e => e.url !== o.url))}>Remove</button>
       </div>)}
     </section>
-    <section className="card">
+    <section className="card" hidden={screen !== "calendar"}>
       <header><div><h2><Icon name="calendar" size={16} />30-day content calendar</h2><p className="muted small">One original 30-second reel concept per day, with proposed reuse across selected destinations. Dates in IST, no scheduled posts.</p></div></header>
       <div style={{ display: "grid", gap: 10 }}>
         <label style={field}>Start date (IST)<input type="date" min={istDate()} value={start} onChange={e => setStart(e.target.value)} /></label>
@@ -119,7 +120,7 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
       </table></div> : <p className="tone-bad small">Choose today or a future start date and at least one destination.</p>}
       <p className="muted small">CTA for each concept: {profile.cta}. Use only verified product facts, genuine owned visuals and the confirmed destination. Calendar ideas are templates, not a claim of current popularity; review research separately.</p>
     </section>
-    <section className="card">
+    <section className="card" hidden={screen !== "campaigns"}>
       <header><h2><Icon name="budget" size={16} />Production budget (INR)</h2></header>
       <div style={{ display: "grid", gap: 8 }}>
         <label style={field}>Your estimated cost per unique reel (₹)<input inputMode="decimal" placeholder="Enter cost" value={cost} onChange={e => setCost(e.target.value)} /></label>
@@ -130,7 +131,8 @@ export function CampaignIntelligence({ profile, kitId, revision, loadReports }: 
       <button className="primary" disabled={!calendar.length} onClick={exportPlan}><Icon name="download" size={15} />Export draft plan (.json)</button>
       <p className="muted small">The calendar and observations are session-only until exported. Nothing is queued, approved or published.</p>
     </section>
-    {calendar.length > 0 && <MarketingPilot key={kitId + ":" + revision + ":" + start + ":" + channels.join(",")} profile={profile} kitId={kitId} revision={revision} start={start} channels={channels} />}
-    {calendar.length > 0 && <CreativeStudio key={kitId + ":" + revision} profile={profile} calendar={calendar} kitId={kitId} revision={revision} />}
+    {calendar.length > 0 && <div hidden={screen !== "campaigns"}><MarketingPilot key={kitId + ":" + revision + ":" + start + ":" + channels.join(",")} profile={profile} kitId={kitId} revision={revision} start={start} channels={channels} /></div>}
+    {calendar.length > 0 ? <div hidden={screen !== "studio"}><CreativeStudio key={kitId + ":" + revision} profile={profile} calendar={calendar} kitId={kitId} revision={revision} /></div>
+      : <section className="card" hidden={screen !== "studio"}><p className="muted">Choose a start date and at least one destination in the content calendar first.</p></section>}
   </>;
 }

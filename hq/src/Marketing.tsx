@@ -1,9 +1,12 @@
 import { MarketingOperations } from "./MarketingOperations";
-import { useCallback, useEffect, useState } from "react";
-import { supabase } from "./supabase";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { marketingApi, type Ops } from "./ops";
+import type { Scope } from "./product-scope";
+import type { Metrics } from "./types";
+import { Growth } from "./Dashboard";
+import { MarketingCommand } from "./MarketingCommand";
 import { PRODUCTS, RELEASES, GOALS, template, parseProfile, matchingProduct, reviewIssues, type Catalog, type Profile, type ProductKey } from "./marketing-profile";
 
-import { MarketingReadiness } from "./MarketingReadiness";
 import { MarketingAnalytics } from "./MarketingAnalytics";
 import { MarketingSchedule } from "./MarketingSchedule";
 import { MarketingSocial } from "./MarketingSocial";
@@ -13,24 +16,19 @@ import { CampaignIntelligence } from "./CampaignIntelligence";
 import type { ResearchReport } from "./campaign-intelligence";
 import { Icon } from "./icons";
 
-const API = ((import.meta.env.VITE_CF_API_URL as string | undefined) ?? "https://creatorflowai.prodxstore.com").replace(/\/+$/, "");
-async function api<T>(body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) throw new Error("Sign in again.");
-  const res = await fetch(API + "/api/hq/marketing", {
-    method: "POST", signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
-    body: JSON.stringify(body),
-  });
-  const result = await res.json().catch(() => ({})) as T & { ok?: boolean; error?: string };
-  if (!res.ok || !result.ok) throw new Error(result.error ?? "Marketing request failed (" + res.status + ")");
-  return result;
+const api = marketingApi;
+
+export type MarketingPage = "command" | "campaigns" | "studio" | "reels" | "approvals" | "calendar" | "queue" | "social" | "marketing" | "conversions";
+const PLAN: MarketingPage[] = ["campaigns", "calendar", "studio"];
+
+/** Mounts on first visit, then stays mounted and hidden, so drafts and loaded lists survive moving around HQ. */
+function Pane({ show, children }: { show: boolean; children: ReactNode }) {
+  const [seen, setSeen] = useState(show);
+  useEffect(() => { if (show) setSeen(true); }, [show]);
+  return seen || show ? <div className="grid" hidden={!show}>{children}</div> : null;
 }
 
-const STEPS = [["plan", "Plan", "brief"], ["review", "Review", "approve"], ["publish", "Publish", "send"], ["results", "Results", "analytics"], ["setup", "Setup check", "settings"]] as const;
-type Step = (typeof STEPS)[number][0];
-
-export function Marketing() {
-  const [step, setStep] = useState<Step>("plan");
+export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: MarketingPage | null; scope: Scope; ops: Ops; reloadOps: () => void; metrics: Metrics | null; go: (path: string) => void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [kitId, setKitId] = useState("");
   const [draft, setDraft] = useState<Profile>(template("creatorflow"));
@@ -71,15 +69,20 @@ export function Marketing() {
     finally { setBusy(false); }
   };
   const field = { display: "grid", gap: 5 };
-  // Every step stays mounted (hidden, not removed) so an unsaved brief survives switching steps.
-  return <main className="grid">
-    <nav className="subtabs" aria-label="Marketing steps">
-      {STEPS.map(([k, label, icon]) => <button key={k} className={step === k ? "on" : ""} aria-pressed={step === k} onClick={() => setStep(k)}><Icon name={icon} size={15} />{label}</button>)}
-    </nav>
-    <div className="grid" hidden={step !== "setup"}><MarketingReadiness api={api} /></div>
-    <div className="grid" hidden={step !== "plan"}>
+  // Follow the product selector, unless that would throw away an unsaved brief.
+  useEffect(() => {
+    if (!catalog || scope === "all" || dirty || kit?.profile?.productKey === scope) return;
+    const match = catalog.kits.find(k => k.profile?.productKey === scope);
+    if (match) selectKit(match.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, catalog]);
+  const planning = page !== null && PLAN.includes(page);
+  const screen = page === "calendar" || page === "studio" ? page : "campaigns";
+  return <main className="grid" hidden={page === null}>
+    <Pane show={page === "command"}><MarketingCommand ops={ops} catalog={catalog} go={go} /><MarketingSocial api={api} social={ops.social} reload={reloadOps} compact /></Pane>
+    <Pane show={planning}>
     <section className="card">
-      <header><div><h2><Icon name="marketing" size={16} />Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. Plan campaigns without generation or publishing.</p></div>
+      <header><div><h2><Icon name="brief" size={16} />Product and brand kit</h2><p className="muted small">The brief, calendar and creative studio all work on the kit you choose here. Nothing is generated or published from this step.</p></div>
         <button disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved draft changes?")) setReload(n => n + 1); }}><Icon name="refresh" size={15} />Reload</button></header>
       {error && <p role="alert" className="alert">{error}</p>}
       {!catalog && !error && <p className="muted">Loading products and brand kits…</p>}
@@ -95,7 +98,7 @@ export function Marketing() {
       </>}
     </section>
     {catalog && kit && <>
-      <section className="card">
+      <section className="card" hidden={screen !== "campaigns"}>
         <header><h2><Icon name="brief" size={16} />Product brief</h2><span className="badge">{dirty ? "Unsaved draft" : "Saved draft"}</span></header>
         <fieldset disabled={busy} style={{ display: "grid", gap: 12, border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <label style={field}>Product
@@ -133,7 +136,7 @@ export function Marketing() {
         </fieldset>
         {notice && <p role="status">{notice}</p>}
       </section>
-      <section className="card">
+      <section className="card" hidden={screen !== "campaigns"}>
         <header><h2><Icon name="preview" size={16} />Brief preview</h2><span className="badge">{issues.length || dirty ? "Not ready" : "Ready for review"}</span></header>
         <p><b>{PRODUCTS[draft.productKey]}</b> · {kit.name}</p>
         <p>{draft.language === "te" ? "Telugu" : "English"} · {draft.release} · {draft.goal}</p>
@@ -145,15 +148,15 @@ export function Marketing() {
         <p className="muted small">This is a draft checklist, not approval to publish. Verify the facts, media and destination independently.</p>
       </section>
       {kit.profile && !dirty && !issues.length
-        ? <CampaignIntelligence key={kit.id + ":" + kit.updated_at} profile={kit.profile} kitId={kit.id} revision={kit.updated_at} loadReports={loadReports} />
-        : <section className="card"><h2><Icon name="idea" size={16} />Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
+        ? <CampaignIntelligence key={kit.id + ":" + kit.updated_at} profile={kit.profile} kitId={kit.id} revision={kit.updated_at} loadReports={loadReports} screen={screen} />
+        : <section className="card"><div className="empty"><Icon name="brief" size={22} /><b>Finish the product brief first</b><span className="muted">The calendar and creative studio are built from a saved, complete brief.</span>{screen !== "campaigns" && <button onClick={() => go("/marketing/campaigns")}>Open the brief</button>}</div></section>}
     </>}
-    </div>
-    <div className="grid" hidden={step !== "review"}><MarketingApproval /><MarketingRenderHistory /></div>
-    <div className="grid" hidden={step !== "publish"}><MarketingSchedule api={api} /><MarketingSocial api={api} /></div>
-    <div className="grid" hidden={step !== "results"}><MarketingAnalytics api={api} /><MarketingOperations api={api} catalog={catalog} /></div>
+    </Pane>
+    <Pane show={page === "reels"}><MarketingRenderHistory /></Pane>
+    <Pane show={page === "approvals"}><MarketingApproval /></Pane>
+    <Pane show={page === "queue"}><MarketingSchedule api={api} /></Pane>
+    <Pane show={page === "social"}><MarketingSocial api={api} social={ops.social} reload={reloadOps} /></Pane>
+    <Pane show={page === "marketing"}><MarketingAnalytics api={api} scope={scope} /></Pane>
+    <Pane show={page === "conversions"}>{metrics && <Growth m={metrics} />}<MarketingOperations api={api} catalog={catalog} /></Pane>
   </main>;
 }
-
-
-

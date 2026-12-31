@@ -10,35 +10,39 @@ function Tooltip({ tip }: { tip: Tip }) {
   return <div className="tip" style={{ left: tip.x, top: tip.y }}>{tip.body}</div>;
 }
 
-/** Revenue vs AI cost on one ₹ axis: bars per day, or the running total as lines. */
+/** Revenue vs AI cost. */
 export function RevenueCostChart({ daily }: { daily: Array<{ date: string; revenue: number; ai_cost: number }> }) {
+  return <DayChart rows={daily.map((d) => ({ date: d.date, a: d.revenue, b: d.ai_cost }))} a="Revenue" b="AI cost" diff="Profit" />;
+}
+
+/** One or two ₹ amounts per day on one axis: bars per day, or the running total as lines. */
+export function DayChart({ rows: daily, a, b, diff }: { rows: Array<{ date: string; a: number; b?: number }>; a: string; b?: string; diff?: string }) {
   const [mode, setMode] = useState<"daily" | "total">("daily");
   const [at, setAt] = useState<number | null>(null);
   const [ref, W] = useWidth(720);
-  let r = 0, c = 0;
-  const rows = mode === "daily" ? daily : daily.map((d) => ({ date: d.date, revenue: (r += d.revenue), ai_cost: (c += d.ai_cost) }));
+  let sa = 0, sb = 0;
+  const rows = daily.map((d) => (mode === "daily" ? { date: d.date, a: d.a, b: d.b ?? 0 } : { date: d.date, a: (sa += d.a), b: (sb += d.b ?? 0) }));
   const H = W > 520 ? 280 : 200, L = 46, B = 26, T = 10, R = 8;
-  const nice = niceMax(Math.max(1, ...rows.map((d) => Math.max(d.revenue, d.ai_cost))));
+  const nice = niceMax(Math.max(1, ...rows.map((d) => Math.max(d.a, d.b))));
   const slot = (W - L - R) / Math.max(1, rows.length);
-  const bw = Math.max(2, Math.min(10, slot / 2 - 2));
+  const bw = b ? Math.max(2, Math.min(10, slot / 2 - 2)) : Math.max(3, Math.min(18, slot - 3));
   const y = (v: number) => T + (H - T - B) * (1 - v / nice);
   const cx = (i: number) => L + slot * i + slot / 2;
   const labelEvery = Math.ceil(rows.length / Math.max(3, Math.floor(W / 90)));
-  const line = (k: "revenue" | "ai_cost") => rows.map((d, i) => `${cx(i)},${y(d[k])}`).join(" ");
+  const line = (k: "a" | "b") => rows.map((d, i) => `${cx(i)},${y(d[k])}`).join(" ");
   const hit = at !== null ? rows[at] : undefined;
 
   return (
     <div className="chart-wrap" ref={ref} onPointerLeave={() => setAt(null)}>
       <div className="legend">
-        <span><i style={{ background: "var(--series-1)" }} />Revenue</span>
-        <span><i style={{ background: "var(--series-2)" }} />AI cost</span>
+        {b && <><span><i style={{ background: "var(--series-1)" }} />{a}</span><span><i style={{ background: "var(--series-2)" }} />{b}</span></>}
         <div className="seg mini" role="group" aria-label="Chart type">
           <button className={mode === "daily" ? "on" : ""} aria-pressed={mode === "daily"} onClick={() => setMode("daily")}>Per day</button>
           <button className={mode === "total" ? "on" : ""} aria-pressed={mode === "total"} onClick={() => setMode("total")}>Running total</button>
         </div>
       </div>
       <div className="plot">
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${mode === "daily" ? "Daily" : "Running total of"} revenue and AI cost in rupees`}>
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${mode === "daily" ? "Daily" : "Running total of"} ${a}${b ? ` and ${b}` : ""} in rupees`}>
           {[0, nice / 2, nice].map((t) => (
             <g key={t}>
               <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className="gridline" />
@@ -48,16 +52,16 @@ export function RevenueCostChart({ daily }: { daily: Array<{ date: string; reven
           {hit && mode === "daily" && <rect x={L + slot * at!} y={T} width={slot} height={H - T - B} className="hit" />}
           {mode === "daily" ? rows.map((d, i) => (
             <g key={d.date}>
-              {d.revenue > 0 && <path d={bar(cx(i) - bw - 1, y(d.revenue), bw, y(0))} fill="var(--series-1)" />}
-              {d.ai_cost > 0 && <path d={bar(cx(i) + 1, y(d.ai_cost), bw, y(0))} fill="var(--series-2)" />}
+              {d.a > 0 && <path d={bar(b ? cx(i) - bw - 1 : cx(i) - bw / 2, y(d.a), bw, y(0))} fill="var(--series-1)" />}
+              {d.b > 0 && <path d={bar(cx(i) + 1, y(d.b), bw, y(0))} fill="var(--series-2)" />}
             </g>
           )) : <>
-            <polyline points={line("revenue")} className="trend" stroke="var(--series-1)" />
-            <polyline points={line("ai_cost")} className="trend" stroke="var(--series-2)" />
+            <polyline points={line("a")} className="trend" stroke="var(--series-1)" />
+            {b && <polyline points={line("b")} className="trend" stroke="var(--series-2)" />}
             {hit && <>
               <line x1={cx(at!)} x2={cx(at!)} y1={T} y2={y(0)} className="baseline" />
-              <circle cx={cx(at!)} cy={y(hit.revenue)} r={4} fill="var(--series-1)" className="marker" />
-              <circle cx={cx(at!)} cy={y(hit.ai_cost)} r={4} fill="var(--series-2)" className="marker" />
+              <circle cx={cx(at!)} cy={y(hit.a)} r={4} fill="var(--series-1)" className="marker" />
+              {b && <circle cx={cx(at!)} cy={y(hit.b)} r={4} fill="var(--series-2)" className="marker" />}
             </>}
           </>}
           {rows.map((d, i) => i % labelEvery === 0 && <text key={d.date} x={cx(i)} y={H - 8} className="axis" textAnchor="middle">{shortDate(d.date)}</text>)}
@@ -68,13 +72,13 @@ export function RevenueCostChart({ daily }: { daily: Array<{ date: string; reven
         {hit && (
           <div className="tip" style={{ left: cx(at!), top: 4, transform: at! > rows.length / 2 ? "translateX(calc(-100% - 12px))" : "translateX(12px)" }}>
             <b>{mode === "total" ? "Up to " : ""}{shortDate(hit.date)}</b>
-            <div>Revenue {rupees(hit.revenue)}</div><div>AI cost {rupees(hit.ai_cost)}</div><div>Profit {rupees(hit.revenue - hit.ai_cost)}</div>
+            <div>{a} {rupees(hit.a)}</div>{b && <div>{b} {rupees(hit.b)}</div>}{b && diff && <div>{diff} {rupees(hit.a - hit.b)}</div>}
           </div>
         )}
       </div>
       <details className="small"><summary className="muted">Show as table</summary>
-        <table className="compact"><thead><tr><th>Date</th><th className="num">Revenue</th><th className="num">AI cost</th></tr></thead>
-          <tbody>{rows.map((d) => <tr key={d.date}><td>{shortDate(d.date)}</td><td className="num">{rupees(d.revenue)}</td><td className="num">{rupees(d.ai_cost)}</td></tr>)}</tbody></table>
+        <table className="compact"><thead><tr><th>Date</th><th className="num">{a}</th>{b && <th className="num">{b}</th>}</tr></thead>
+          <tbody>{rows.map((d) => <tr key={d.date}><td>{shortDate(d.date)}</td><td className="num">{rupees(d.a)}</td>{b && <td className="num">{rupees(d.b)}</td>}</tr>)}</tbody></table>
       </details>
     </div>
   );

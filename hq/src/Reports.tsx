@@ -22,7 +22,7 @@ type Delivery = {
   status: "sending" | "sent" | "failed" | "skipped"; attempts: number; last_error: string | null; trigger: string; created_at: string; sent_at: string | null; body: string | null;
 };
 
-async function api<T = Record<string, unknown>>(action: string, extra: Record<string, unknown> = {}): Promise<T> {
+export async function reportsApi<T = Record<string, unknown>>(action: string, extra: Record<string, unknown> = {}): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const res = await fetch(`${API}/api/hq/reports`, {
     method: "POST",
@@ -119,17 +119,17 @@ export function Reports() {
         </div>
         <div className="actions" style={{ justifyContent: "flex-start", flexWrap: "wrap" }}>
           <input type="date" value={date} max={istToday()} onChange={(e) => setDate(e.target.value)} aria-label="Report date" />
-          <button onClick={() => void run("preview", async () => setPreview(await api<{ date: string; text: string }>("preview", { date })))} disabled={!!busy}>
+          <button onClick={() => void run("preview", async () => setPreview(await reportsApi<{ date: string; text: string }>("preview", { date })))} disabled={!!busy}>
             <Icon name="view" size={15} />{busy === "preview" ? "Loading…" : "Preview"}</button>
           <button onClick={() => void run("test", async () => {
-            const r = await api<{ result: { status: string; error?: string } }>("test");
+            const r = await reportsApi<{ result: { status: string; error?: string } }>("test");
             setToast(r.result.status === "sent" ? "Test message sent to your Telegram" : r.result.status === "not_linked" ? "Link your Telegram first" : `Not sent: ${r.result.error ?? r.result.status}`);
             await load();
           })} disabled={!!busy}><Icon name="message" size={15} />{busy === "test" ? "Sending…" : "Send me a test message"}</button>
           <button className="primary" disabled={!!busy || !linkedRecipients.length} title={linkedRecipients.length ? "" : "Add a linked recipient first"}
             onClick={() => void run("send", async () => {
               if (!(await confirmDialog({ title: `Send the ${date} report now?`, body: `Goes to ${linkedRecipients.length} recipient(s) on Telegram. A day's report is only ever sent once per person.`, confirmLabel: "Send now" }))) return;
-              const r = await api<{ result: Record<string, unknown> }>("send-daily", { date });
+              const r = await reportsApi<{ result: Record<string, unknown> }>("send-daily", { date });
               setToast(r.result.skipped ? String(r.result.skipped) : `Sent ${r.result.sent ?? 0} · already sent ${r.result.duplicates ?? 0} · failed ${r.result.failed ?? 0}`);
               await load();
             })}><Icon name="send" size={15} />{busy === "send" ? "Sending…" : "Send this report now"}</button>
@@ -186,7 +186,7 @@ export function Reports() {
             <option value="">Add an admin…</option>
             {cands.filter((c) => !recips.some((r) => r.user_id === c.user_id)).map((c) => <option key={c.user_id} value={c.user_id}>{c.email}{c.telegram_linked ? "" : " (Telegram not linked)"}</option>)}
           </select>
-          {!meRecipient?.telegram_linked && <button onClick={() => void run("link", async () => setLink(await api<{ code: string; botUsername: string | null }>("link-code")))}><Icon name="link" size={15} />Link my Telegram</button>}
+          {!meRecipient?.telegram_linked && <button onClick={() => void run("link", async () => setLink(await reportsApi<{ code: string; botUsername: string | null }>("link-code")))}><Icon name="link" size={15} />Link my Telegram</button>}
         </div>
         {link && <p className="small">Open a <b>private</b> chat with {link.botUsername ? <b>@{link.botUsername}</b> : "the CreatorFlow bot"} and send <code>/link {link.code}</code>, then refresh.</p>}
       </Card>
@@ -213,7 +213,7 @@ export function Reports() {
                   {h.last_error && <div className="small tone-bad">{h.last_error}</div>}</td>
                 <td className="num">{h.attempts}</td>
                 <td>{h.status === "failed" && <button onClick={() => void run("retry", async () => {
-                  const r = await api<{ result: { status: string; error?: string } }>("retry", { id: h.id });
+                  const r = await reportsApi<{ result: { status: string; error?: string } }>("retry", { id: h.id });
                   setToast(r.result.status === "sent" ? "Delivered" : `Not sent: ${r.result.error ?? r.result.status}`);
                   await load();
                 })} disabled={!!busy}>Retry</button>}</td>

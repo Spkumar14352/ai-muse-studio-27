@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { count } from "./format";
+import { businessArg, productArg, type SalesFilter } from "./product-scope";
 import { Icon, type IconName } from "./icons";
 
 // ---------- types (mirror hq_portfolio's JSON) ----------
@@ -88,13 +89,14 @@ function Card({ icon, title, sub, right, children }: { icon: IconName; title: st
 }
 
 // ---------- page ----------
-export function Portfolio() {
+export function Portfolio({ filter }: { filter: SalesFilter }) {
   const [preset, setPreset] = useState<Preset>(() => (localStorage.getItem("hq-pf-preset") as Preset) || "30");
   const [from, setFrom] = useState(() => presetRange("30")![0]);
   const [to, setTo] = useState(() => istToday());
   const [env, setEnv] = useState<"live" | "test">("live");
-  const [business, setBusiness] = useState<string>("");
-  const [product, setProduct] = useState<string>("");
+  const [business, setBusiness] = useState<string>(businessArg(filter) ?? "");
+  const [product, setProduct] = useState<string>(productArg(filter) ?? "");
+  useEffect(() => { setBusiness(businessArg(filter) ?? ""); setProduct(productArg(filter) ?? ""); }, [filter]);
   const [tab, setTab] = useState<"overview" | "ledger" | "costs" | "businesses">("overview");
   const [p, setP] = useState<PortfolioData | null>(null);
   const [daily, setDaily] = useState<Array<{ date: string; business_id: string; gross_paise: number; refunds_paise: number; net_paise: number }>>([]);

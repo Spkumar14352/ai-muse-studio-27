@@ -8,8 +8,9 @@ const LABEL:Record<Channel,string>={youtube_shorts:"YouTube",instagram_reels:"In
 const EMPTY=()=>Object.fromEntries(METRICS.map(k=>[k,""])) as Record<Metric,string>;
 const fmt=(n:number|null)=>n===null?"Not reported":n.toLocaleString("en-IN");
 const ist=(iso:string)=>new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}).format(new Date(iso))+" IST";
-export function MarketingAnalytics({api}:{api:Api}){
- const [days,setDays]=useState(90),[product,setProduct]=useState("all");
+export function MarketingAnalytics({api,scope}:{api:Api;scope:string}){
+ const [days,setDays]=useState(90),[product,setProduct]=useState(scope);
+ useEffect(()=>{setProduct(scope);setSelected("");},[scope]);
  const [rows,setRows]=useState<AnalyticsRow[]>([]),[truncated,setTruncated]=useState(false),[loading,setLoading]=useState(true);
  const [reload,setReload]=useState(0),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
  const [selected,setSelected]=useState(""),[channel,setChannel]=useState<Channel>("youtube_shorts"),[url,setUrl]=useState(""),[observed,setObserved]=useState(""),[counts,setCounts]=useState(EMPTY),[attested,setAttested]=useState(false);
