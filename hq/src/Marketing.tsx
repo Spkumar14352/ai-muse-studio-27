@@ -25,7 +25,11 @@ async function api<T>(body: Record<string, unknown>, signal?: AbortSignal): Prom
   return result;
 }
 
+const STEPS = [["plan", "Plan"], ["review", "Review"], ["publish", "Publish"], ["results", "Results"], ["setup", "Setup check"]] as const;
+type Step = (typeof STEPS)[number][0];
+
 export function Marketing() {
+  const [step, setStep] = useState<Step>("plan");
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [kitId, setKitId] = useState("");
   const [draft, setDraft] = useState<Profile>(template("creatorflow"));
@@ -66,9 +70,13 @@ export function Marketing() {
     finally { setBusy(false); }
   };
   const field = { display: "grid", gap: 5 };
+  // Every step stays mounted (hidden, not removed) so an unsaved brief survives switching steps.
   return <main className="grid">
-    <MarketingReadiness api={api} />
-    <MarketingOperations api={api} catalog={catalog} />
+    <nav className="subtabs" aria-label="Marketing steps">
+      {STEPS.map(([k, label]) => <button key={k} className={step === k ? "on" : ""} aria-pressed={step === k} onClick={() => setStep(k)}>{label}</button>)}
+    </nav>
+    <div className="grid" hidden={step !== "setup"}><MarketingReadiness api={api} /></div>
+    <div className="grid" hidden={step !== "plan"}>
     <section className="card">
       <header><div><h2>Marketing workspace</h2><p className="muted small">Prepare product-specific briefs using your existing Brand Kits. Plan campaigns without generation or publishing.</p></div>
         <button disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved draft changes?")) setReload(n => n + 1); }}>Reload</button></header>
@@ -139,11 +147,10 @@ export function Marketing() {
         ? <CampaignIntelligence key={kit.id + ":" + kit.updated_at} profile={kit.profile} kitId={kit.id} revision={kit.updated_at} loadReports={loadReports} />
         : <section className="card"><h2>Campaign intelligence</h2><p className="muted small">Complete and save the product brief to unlock research and calendar planning.</p></section>}
     </>}
-    <MarketingApproval />
-    <MarketingSocial api={api} />
-    <MarketingSchedule api={api} />
-    <MarketingAnalytics api={api} />
-    <MarketingRenderHistory />
+    </div>
+    <div className="grid" hidden={step !== "review"}><MarketingApproval /><MarketingRenderHistory /></div>
+    <div className="grid" hidden={step !== "publish"}><MarketingSchedule api={api} /><MarketingSocial api={api} /></div>
+    <div className="grid" hidden={step !== "results"}><MarketingAnalytics api={api} /><MarketingOperations api={api} catalog={catalog} /></div>
   </main>;
 }
 

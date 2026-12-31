@@ -7,6 +7,11 @@ separately from the app at `hq.prodxstore.com`.
   delivery tracking, customers, products shown on prodxstore.com, reviews, contact messages,
   newsletter, offer banner; Live/Test switch) · `/portfolio` every ProdX business (server-side
   totals, ledger, costs & ad spend, business registry) · `/reports` daily Telegram report and alerts.
+- **Layout:** sidebar on desktop, bottom bar on phones. `/` has three views: Overview, Customers (`?view=customers`),
+  System health (`?view=health`). Ctrl/⌘ K opens the command menu. Dark and light themes, saved per device.
+- **Needs you:** the action queue on the overview, ranked in `src/needs-you.ts` from numbers `hq_metrics` already returns.
+- **Styling:** all colours are tokens at the top of `src/styles.css`. Sky blue is for the brand and primary actions,
+  green/amber/red for status, blue/rust for chart series.
 - **All revenue** strip at the top comes from `hq_portfolio` (server-side, de-duplicated, live only).
 - Telegram actions call the CreatorFlow server (`VITE_CF_API_URL`, default
   `https://creatorflowai.prodxstore.com`) at `/api/hq/reports`; the bot token stays there.
