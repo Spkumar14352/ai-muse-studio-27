@@ -1,3 +1,4 @@
+import { paidMediaEnabled as enabled } from "./marketing-readiness.server";
 import { buildCalendar, CHANNELS, validDate, type Channel } from "../../../hq/src/campaign-intelligence";
 import { buildCreative, type Duration, type Hook } from "../../../hq/src/creative-orchestration";
 import { readProfile, reviewIssues, type Catalog } from "../../../hq/src/marketing-profile";
@@ -8,7 +9,6 @@ import { voiceoverClipCredits } from "@/lib/tts-pricing";
 type Reply={body:Record<string,unknown>;status:number};
 const ok=(body:Record<string,unknown>):Reply=>({body:{ok:true,...body},status:200});
 const fail=(error:string,status=400):Reply=>({body:{ok:false,error},status});
-const enabled=()=>process.env.HQ_MARKETING_AI_ENABLED==="true"&&!!process.env.FAL_KEY;
 const ROLES=["hook","problem","payoff","narration"];
 type RecordMedia={version:1;kitId:string;revision:string;role:MediaRole;state:string;credits:number;selection:string};
 type StoredProject={metadata?:{hqMarketingMedia?:RecordMedia}};
