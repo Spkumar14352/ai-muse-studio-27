@@ -17,7 +17,7 @@ import type { AudioSettings } from "./audio-generation";
 import { computeRenderTimeline } from "@/lib/render-timeline";
 import { getStyle } from "./constants";
 import { ttsFetch } from "@/lib/tts-client";
-import { getRenderPolicyFn } from "@/lib/render-policy.functions";
+import { getRenderPolicyFn, markFreeVideoFn } from "@/lib/render-policy.functions";
 import { drawWatermark } from "@/lib/watermark";
 import { fetchGeneratedImage } from "@/lib/image-stream";
 
@@ -799,6 +799,7 @@ export async function renderVideo(opts: RenderOptions): Promise<RenderResult> {
     throw new Error("Rendered video blob is empty after encoding.");
   }
 
+  if (watermark) await markFreeVideoFn();
   return { blob, mimeType: mime, extension: ext, durationSec: totalDuration };
 }
 

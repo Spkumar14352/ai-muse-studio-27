@@ -312,11 +312,14 @@ function PromoVideosPage() {
       renderKeyRef.current = null; // success
     } catch (e) {
       const code = (e as { code?: string })?.code;
+      // The charge was refunded or never made, so the next click is a new one.
+      renderKeyRef.current = null;
       if (code === "insufficient_credits") {
-        // keep key for retry
+        // Before starting, useCreditGuard shows its own dialog; part-way through, say what ran out.
+        const msg = e instanceof Error ? e.message : "";
+        if (/voiceover/.test(msg)) toast.error(`${msg} Top up in Billing, then try again.`);
       } else {
         console.error("[promo-video] generation failed", e);
-        renderKeyRef.current = null; // terminal failure → next click new op
         toast.error(GENERIC_ERR);
       }
     } finally {

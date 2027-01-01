@@ -86,6 +86,10 @@ export const Route = createFileRoute("/api/professional-render")({
 
         if (!enabled)
           return Response.json({ error: "Server rendering is disabled" }, { status: 503 });
+        // Server renders carry no watermark, so they need a plan that includes videos.
+        const { onVideoTrial } = await import("@/lib/plan-access.server");
+        if (await onVideoTrial(owner))
+          return Response.json({ error: "Server rendering needs the Creator plan" }, { status: 403 });
         const manifest = proRenderManifest.safeParse(body);
         if (!manifest.success)
           return Response.json(

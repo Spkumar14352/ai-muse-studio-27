@@ -81,3 +81,4 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - New AI images go to storage with a small preview in the project row. Square promos are drawn square. Telegram webhook secret is stored as a hash after the next message.
 - Landing: free-video note, watermark and publishing answers corrected, coming-soon tools section removed.
 - No price, plan-limit, migration or data change.
+- Code review: 6 findings, all fixed (music allowed in the free video, WebM exports count as the free video, server renders need a video plan, library can't delete a picture Images uses, white behind transparent previews, clear message when voice runs out of credits). Evidence: typecheck, 181 tests, build, watermark and square checked in Chrome. Pending: signed-in run as a free user, SPK approval.

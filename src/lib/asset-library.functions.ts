@@ -100,6 +100,12 @@ export const deleteLibraryAssetFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: row } = await context.supabase.from("asset_library").select("storage_path").eq("id", data.id).eq("user_id", context.userId).single();
     if (row?.storage_path) {
+      // An image project shows this same file; removing it would leave only a small preview.
+      const { data: users, error: useErr } = await context.supabase
+        .from("projects").select("id").eq("user_id", context.userId)
+        .eq("metadata->>image_path", row.storage_path).limit(1);
+      if (useErr) throw new Error("Couldn't check this file. Please try again.");
+      if (users?.length) throw new Error("This picture is used in Images. Delete it there first.");
       await context.supabase.storage.from("library").remove([row.storage_path]);
     }
     const { error } = await context.supabase.from("asset_library").delete().eq("id", data.id).eq("user_id", context.userId);

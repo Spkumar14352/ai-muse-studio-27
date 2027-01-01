@@ -14,6 +14,8 @@ export async function posterFromImage(src: string | null | undefined, width = 40
     v.height = Math.round(img.naturalHeight * k);
     const c = v.getContext("2d");
     if (!c) return null;
+    c.fillStyle = "#fff"; // JPEG has no transparency
+    c.fillRect(0, 0, v.width, v.height);
     c.drawImage(img, 0, 0, v.width, v.height);
     return v.toDataURL("image/jpeg", 0.78);
   } catch {

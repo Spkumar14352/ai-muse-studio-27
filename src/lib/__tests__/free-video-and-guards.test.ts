@@ -44,6 +44,7 @@ describe("one free video", () => {
       "plan_required:",
     );
     await expect(access.assertActionAllowed("u", "video_seo")).resolves.toBeUndefined();
+    await expect(access.assertActionAllowed("u", "video_audio")).resolves.toBeUndefined();
   });
   it("keeps everything else locked, and paid plans unlimited", async () => {
     for (const a of ["final_export", "promo_plan", "strategy", "seo_package"])

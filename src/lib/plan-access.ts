@@ -234,6 +234,7 @@ const TRIAL_ACTIONS = [
   "video_title_variants",
   "video_hook",
   "video_chapters",
+  "video_audio",
 ];
 
 /** Whether the trial covers an action, given whether the free video was already made. */

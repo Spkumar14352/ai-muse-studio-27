@@ -58,7 +58,10 @@ export async function promoVoiceClips(
       if (o.signal?.aborted) throw new Error("Cancelled");
       const res = await o.speak(text, name, o.language);
       if (!res.ok) {
-        if (res.status === 402) throw new Error("Not enough credits for the voiceover.");
+        if (res.status === 402)
+          throw Object.assign(new Error("Not enough credits for the voiceover."), {
+            code: "insufficient_credits",
+          });
         throw new Error("The voiceover couldn't be made. Please try again.");
       }
       clip = await decoder.decodeAudioData(await res.arrayBuffer());

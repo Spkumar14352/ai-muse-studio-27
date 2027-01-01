@@ -43,8 +43,6 @@ export const Route = createFileRoute("/api/transcode-video")({
             contentType: "video/mp4", upsert: false,
           });
           if (upErr) throw new Error(upErr.message);
-          const { onVideoTrial, markFreeVideoUsed } = await import("@/lib/plan-access.server");
-          if (await onVideoTrial(userId)) await markFreeVideoUsed(userId);
           if (body.deleteSource) await supabaseAdmin.storage.from("renders").remove([path]).catch(() => undefined);
           const { data: signed } = await supabaseAdmin.storage.from("renders").createSignedUrl(outPath, 60 * 60 * 24 * 7);
           return json({ ok: true, path: outPath, url: signed?.signedUrl ?? null, bytes: mp4.byteLength, ms: Date.now() - started });

@@ -17,3 +17,12 @@ export const getRenderPolicyFn = createServerFn({ method: "GET" })
     const watermark = await onVideoTrial(context.userId);
     return { watermark, freeVideoUsed: watermark && (await hasUsedFreeVideo(context.userId)) };
   });
+
+/** Called when a watermarked video is finished, whatever file type it is saved as. */
+export const markFreeVideoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { onVideoTrial, markFreeVideoUsed } = await import("@/lib/plan-access.server");
+    if (await onVideoTrial(context.userId)) await markFreeVideoUsed(context.userId);
+    return { ok: true };
+  });
