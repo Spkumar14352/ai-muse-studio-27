@@ -134,7 +134,6 @@ export async function saveGeneratedVideo(
   const id = crypto.randomUUID();
   const videoKey = `video:${uid}:${id}`;
   await putBlob(videoKey, input.video_blob, { localOnly: true });
-  const backedUp = await backUpVideo(uid, id, videoKey, input);
 
   let thumbKey: string | null = null;
   if (input.thumbnail) {
@@ -175,6 +174,8 @@ export async function saveGeneratedVideo(
   const idx = readJson<string[]>(indexKey(uid), []);
   writeJson(indexKey(uid), [id, ...idx.filter((x) => x !== id)]);
 
+  // After the record is saved, so closing the tab now still leaves the video listed.
+  const backedUp = await backUpVideo(uid, id, videoKey, input);
   return { ...record, backedUp };
 }
 

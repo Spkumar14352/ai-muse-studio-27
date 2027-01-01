@@ -18,6 +18,14 @@ export const Route = createFileRoute("/_authenticated/admin/storage")({
 
 const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
 
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
 export function StorageCleanupPage() {
   const qc = useQueryClient();
   const scanFn = useServerFn(scanStorageFn);
@@ -80,7 +88,12 @@ export function StorageCleanupPage() {
           <ul className="space-y-1 text-sm">
             {lost.map((l) => (
               <li key={l.videoId} className="flex justify-between gap-3">
-                <span className="min-w-0 truncate">{l.title}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{l.title}</span>
+                  <span className="text-xs text-muted-foreground">
+                    Saved {when(l.savedAt)}, file made {when(l.fileAt)}
+                  </span>
+                </span>
                 <span className="shrink-0 text-muted-foreground">{mb(l.bytes)}</span>
               </li>
             ))}

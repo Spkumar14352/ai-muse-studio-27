@@ -40,7 +40,13 @@ export const scanStorageFn = createServerFn({ method: "GET" })
         bytes: g.bytes,
         paths: g.files.map((f) => f.path),
       })),
-      lost: lost.map((l) => ({ videoId: l.video.id, title: l.video.title, bytes: l.file.size })),
+      lost: lost.map((l) => ({
+        videoId: l.video.id,
+        title: l.video.title,
+        bytes: l.file.size,
+        savedAt: l.video.createdAt,
+        fileAt: l.file.createdAt,
+      })),
     };
   });
 
@@ -49,7 +55,10 @@ export const deleteUnusedFilesFn = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((d: unknown) =>
     z
-      .object({ groupId: z.string().max(80), paths: z.array(z.string().max(300)).min(1).max(1000) })
+      .object({
+        groupId: z.string().max(80),
+        paths: z.array(z.string().max(300)).min(1).max(20000),
+      })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -61,10 +70,11 @@ export const deleteUnusedFilesFn = createServerFn({ method: "POST" })
     if (!files.length)
       throw new Error("These files are in use now or already gone. Nothing was deleted.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.storage
-      .from(files[0].bucket)
-      .remove(files.map((f) => f.path));
-    if (error) throw new Error(`Delete failed: ${error.message}`);
+    const bucket = supabaseAdmin.storage.from(files[0].bucket);
+    for (let i = 0; i < files.length; i += 500) {
+      const { error } = await bucket.remove(files.slice(i, i + 500).map((f) => f.path));
+      if (error) throw new Error(`Delete stopped after ${i} files: ${error.message}`);
+    }
     console.info("[storage-cleanup] deleted", {
       admin: context.adminId,
       group: data.groupId,

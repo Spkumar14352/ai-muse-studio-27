@@ -88,3 +88,4 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Bug: deleting a video project left its clips in account storage. Now they go too, except files the Media Library lists. Deleting a project also removes its video file unless a scheduled post uses it.
 - Bug: finished videos could stay only on one device (background upload failed silently). The server's MP4 is now moved into place as the account copy, with an upload as backup and a warning if both fail. This also ends the duplicate copy of each video. The admin page can link older videos back.
 - No migration, price, plan or credit change. Nothing was deleted from production while building this.
+- Code review: no blockers; 3 risks fixed (row-by-row paging in the scan, video record saved before the backup, times shown when linking).

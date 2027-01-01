@@ -46,19 +46,20 @@ export async function readStorage(userId: string) {
   ).flat();
 
   const lines: string[] = [];
+  // Pages by "after the last row seen", so a row deleted mid-scan can't hide another one.
   const collect = async (table: string, columns = "*", mine = true) => {
-    for (let from = 0; ; from += 200) {
+    const by = table === "user_kv" ? "key" : "id";
+    for (let last: string | null = null; ;) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let q = (admin as any)
-        .from(table)
-        .select(columns)
-        .order(table === "user_kv" ? "key" : "id")
-        .range(from, from + 199);
+      let q = (admin as any).from(table).select(columns).order(by).limit(200);
       if (mine) q = q.eq("user_id", userId);
+      if (last !== null) q = q.gt(by, last);
       const { data, error } = await q;
       if (error) throw new Error(`Couldn't read ${table}: ${error.message}`);
-      for (const row of data ?? []) lines.push(JSON.stringify(row));
-      if ((data ?? []).length < 200) return;
+      const rows = (data ?? []) as Record<string, unknown>[];
+      for (const row of rows) lines.push(JSON.stringify(row));
+      if (rows.length < 200) return;
+      last = String(rows[rows.length - 1][by]);
     }
   };
   // One after another keeps the reads light. Pictures stored inside project rows aren't files.
