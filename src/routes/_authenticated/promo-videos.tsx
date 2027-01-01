@@ -24,6 +24,9 @@ import { CreatorFlowSelect } from "@/components/ui/creator-flow-select";
 import { supabase } from "@/integrations/supabase/client";
 import { ProjectsSection } from "@/components/projects-section";
 import { posterFromImage } from "@/lib/video-poster";
+import { promoMusicStyle, promoVoiceClips, promoVoiceCredits } from "@/lib/promo-audio";
+import { reelSound } from "@/lib/product-reel/sound";
+import { ttsFetch } from "@/lib/tts-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convertRenderToMp4 } from "@/lib/transcode-client";
 import { saveOutput } from "@/lib/local-store";
@@ -166,6 +169,7 @@ function PromoVideosPage() {
   // credit_ledger.idempotency_key and never double-charges / double-creates.
   const planKeyRef = useRef<string | null>(null);
   const renderKeyRef = useRef<string | null>(null);
+  const voiceClips = useRef<Map<string, AudioBuffer>>(new Map());
   const sceneKeyRefs = useRef<Map<number, string>>(new Map());
   const newKey = () =>
     (typeof crypto !== "undefined" && "randomUUID" in crypto)
@@ -219,11 +223,19 @@ function PromoVideosPage() {
   };
 
   // ---- Estimates ----
-  const estimatedSceneCount = Math.max(3, Math.min(9, Math.round(draft.brief.durationSec / 5)));
+  const estimatedSceneCount =
+    draft.plan?.scenes.length ?? Math.max(3, Math.min(9, Math.round(draft.brief.durationSec / 5)));
   // Plan (2) + scene step (2 per scene) + each scene image, which /api/generate-image
   // charges itself: 1 credit normally, HD price when real product photos are used.
   const sceneImageCost = draft.productImages.length ? 8 : 1;
-  const estimatedCredits = 2 + estimatedSceneCount * (2 + sceneImageCost);
+  const voiceCredits = promoVoiceCredits({
+    voice: draft.brief.voiceover,
+    language: draft.brief.language,
+    lines: draft.plan?.scenes.map((s) => s.voiceover),
+    scenes: estimatedSceneCount,
+    seconds: draft.brief.durationSec,
+  });
+  const estimatedCredits = 2 + estimatedSceneCount * (2 + sceneImageCost) + voiceCredits;
 
   // ---- Step actions ----
   const detailsReady =
@@ -342,6 +354,16 @@ function PromoVideosPage() {
     const isVertical = fmtLocal.aspect === "9:16";
     const ratio = fmtLocal.aspect;
 
+    // 0) Voice first: if it can't be made, we stop before paying for images.
+    const sceneAudio = await promoVoiceClips(plan.scenes.map((s) => s.voiceover), {
+      voice: draft.brief.voiceover,
+      language: draft.brief.language,
+      cache: voiceClips.current,
+      speak: ttsFetch,
+      signal: abortRef.current?.signal,
+    });
+    const hasVoice = sceneAudio.some(Boolean);
+
     // 1) Generate a still per scene (skip if already have one).
     const stills: (string | null)[] = draft.sceneImages.slice();
     while (stills.length < plan.scenes.length) stills.push(null);
@@ -380,8 +402,21 @@ function PromoVideosPage() {
       transition: (s.transition as TransitionStyle | undefined) ?? "fade",
     }));
 
+    const musicSec = plan.scenes.reduce(
+      (sum, s, i) => sum + Math.max(s.duration_sec, (sceneAudio[i]?.duration ?? 0) + 0.25), 2);
+    const music = draft.brief.music
+      ? await reelSound({
+          len: musicSec, sound: promoMusicStyle(plan.music_mood, draft.brief.tone),
+          whoosh: [], pop: [], keys: [],
+        })
+      : null;
+
     const result = await renderVideo({
       title: plan.title,
+      sceneAudio,
+      ...(hasVoice ? { targetDurationSec: plan.scenes.reduce((a, s) => a + s.duration_sec, 0) } : {}),
+      mixAssets: music ? [{ track: "music", sceneIds: [], offset: 0, buffer: music }] : [],
+      audioSettings: { musicVolume: hasVoice ? 0.4 : 0.8 },
       platform: isVertical ? "instagram" : "youtube",
       contentType: isVertical ? "short_reel" : "product_promo",
       scenes,
@@ -585,6 +620,7 @@ function PromoVideosPage() {
               </div>
               <div className="text-xs text-muted-foreground">
                 Plan 2 cr · {estimatedSceneCount} scenes × {2 + sceneImageCost} cr{draft.productImages.length ? " (HD images with your photos)" : ""}
+                {voiceCredits ? ` · voice ${voiceCredits} cr` : ""}
               </div>
               {(() => {
                 const available = access ? getAvailableCredits(access) : null;

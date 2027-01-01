@@ -68,3 +68,8 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Symptom: finished promos appeared as plain colour cards; the Review step lost its video after a refresh; YouTube Short / Facebook Reel promos opened in a wide frame.
 - New promos save a small cover (`src/lib/video-poster.ts`). Older ones show a frame of their own video. A promo with no saved file says so. Cards and the project player use each promo's own shape.
 - No database, credit, plan or auth changes. Open: promos are made without voice or music even when chosen (needs SPK's decision, voice costs credits); square ads are drawn wide first.
+
+## Promo voice and music (2027-01-01, branch only)
+- Business Promo now uses the voice and music people choose; before, every promo was silent. `src/lib/promo-audio.ts` makes one clip per scene through `/api/tts` at its existing price (1 credit per 100 characters, 2x for some Indian languages). Voice is made before images, and finished clips are reused on a retry, so nothing is paid twice.
+- Music is made in the browser (`product-reel/sound.ts`, same file as the Photo reel branch): 0 credits. The estimate shows voice credits.
+- No price, plan or database change. Evidence: typecheck, tests, build, and real Chrome renders with sound measured. Pending: a signed-in run with the real voice provider, iPhone check, SPK approval.
