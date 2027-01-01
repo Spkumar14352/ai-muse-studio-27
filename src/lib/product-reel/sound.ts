@@ -2,6 +2,7 @@
 // exported reels carry no music licence.
 export async function reelSound(s: {
   len: number;
+  sound: "beat" | "soft" | "effects" | "none";
   whoosh: number[];
   pop: number[];
   keys: number[];
@@ -73,15 +74,17 @@ export async function reelSound(s: {
     [196, 246.94, 293.66],
     [164.81, 196, 246.94],
   ];
-  for (let b = 0, at = 0; at < s.len - 0.6; b++, at = b * 0.5) {
-    tone(120, at, 0.22, 0.42, "sine", 45);
-    if (b % 2) air(at, 0.09, 0.16, 5000, 3000, "highpass");
-    air(at + 0.25, 0.05, 0.07, 9000, 8000, "highpass");
+  const drums = s.sound === "beat",
+    music = drums || s.sound === "soft";
+  for (let b = 0, at = 0; music && at < s.len - 0.6; b++, at = b * 0.5) {
+    if (drums) tone(120, at, 0.22, 0.42, "sine", 45);
+    if (drums && b % 2) air(at, 0.09, 0.16, 5000, 3000, "highpass");
+    if (drums) air(at + 0.25, 0.05, 0.07, 9000, 8000, "highpass");
     const ch = chords[Math.floor(b / 4) % 4];
-    if (b % 4 === 0) ch.forEach((f) => tone(f, at, 1.9, 0.055, "triangle"));
-    tone(ch[b % 3] * 2, at + 0.25, 0.3, 0.05, "triangle");
+    if (b % 4 === 0) ch.forEach((f) => tone(f, at, 1.9, drums ? 0.055 : 0.11, "triangle"));
+    tone(ch[b % 3] * 2, at + 0.25, 0.3, drums ? 0.05 : 0.1, "triangle");
   }
-  s.whoosh.forEach((t) => air(t, 0.5, 0.5, 400, 4500));
+  s.whoosh.forEach((t) => air(t, 0.5, s.sound === "soft" ? 0.2 : 0.5, 400, 4500));
   s.pop.forEach((t) => {
     tone(420, t, 0.12, 0.3, "sine", 980);
   });

@@ -6,10 +6,81 @@ export type ReelTemplateChoice = ReelTemplate | "auto";
 
 export const REEL_TEMPLATES: { value: ReelTemplateChoice; label: string }[] = [
   { value: "auto", label: "Auto (picks for you)" },
-  { value: "fashion", label: "Fashion: reveal, every angle, magazine cover" },
-  { value: "detail", label: "Detail: zoom, checklist, phone" },
-  { value: "price", label: "Price: photo jump, checklist, paper price" },
+  { value: "fashion", label: "Fashion: pull-back, every angle, magazine" },
+  { value: "detail", label: "Detail: zoom, phone page" },
+  { value: "price", label: "Price: photo jump, paper price" },
 ];
+
+/** Everything about the video's style that the user can choose. */
+export const DESIGN_OPTIONS = {
+  look: [
+    { value: "studio", label: "Studio white" },
+    { value: "night", label: "Night" },
+    { value: "paper", label: "Warm paper" },
+    { value: "bold", label: "Brand colour" },
+  ],
+  opening: [
+    { value: "auto", label: "Match the style" },
+    { value: "reveal", label: "Pull-back reveal" },
+    { value: "zoom", label: "Detail zoom" },
+    { value: "jump", label: "Photo jump" },
+  ],
+  showcase: [
+    { value: "auto", label: "Match the style" },
+    { value: "orbit", label: "Every angle ring" },
+    { value: "none", label: "Skip" },
+  ],
+  priceScene: [
+    { value: "auto", label: "Match the style" },
+    { value: "cover", label: "Magazine cover" },
+    { value: "phone", label: "Phone page" },
+    { value: "paper", label: "Torn paper" },
+    { value: "none", label: "Skip" },
+  ],
+  transition: [
+    { value: "fade", label: "Soft fade" },
+    { value: "slide", label: "Slide" },
+    { value: "zoom", label: "Zoom through" },
+    { value: "circle", label: "Circle wipe" },
+    { value: "flash", label: "Flash" },
+  ],
+  pace: [
+    { value: "calm", label: "Calm" },
+    { value: "normal", label: "Normal" },
+    { value: "fast", label: "Fast" },
+  ],
+  sound: [
+    { value: "beat", label: "Beat" },
+    { value: "soft", label: "Soft music" },
+    { value: "effects", label: "Effects only" },
+    { value: "none", label: "No sound" },
+  ],
+} as const;
+
+export type DesignKey = keyof typeof DESIGN_OPTIONS;
+export type ReelDesign = { [K in DesignKey]: (typeof DESIGN_OPTIONS)[K][number]["value"] };
+
+export const DEFAULT_DESIGN: ReelDesign = {
+  look: "studio",
+  opening: "auto",
+  showcase: "auto",
+  priceScene: "auto",
+  transition: "fade",
+  pace: "normal",
+  sound: "beat",
+};
+
+/** Keeps known choices and replaces anything else, e.g. an old saved style, with the default. */
+export function cleanDesign(raw: unknown): ReelDesign {
+  const from = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const keep = (k: DesignKey) =>
+    DESIGN_OPTIONS[k].some((o) => o.value === from[k]) ? from[k] : DEFAULT_DESIGN[k];
+  return Object.fromEntries(
+    (Object.keys(DEFAULT_DESIGN) as DesignKey[]).map((k) => [k, keep(k)]),
+  ) as ReelDesign;
+}
+
+export const PACE: Record<ReelDesign["pace"], number> = { calm: 0.85, normal: 1, fast: 1.25 };
 
 export const REEL_LIMITS = {
   photos: 6,
@@ -42,6 +113,7 @@ export type ReelInput = {
   site: string;
   color: string;
   template: ReelTemplateChoice;
+  design: ReelDesign;
 };
 
 const DETAIL =
@@ -89,6 +161,7 @@ export function cleanInput(i: ReelInput): ReelInput {
     site: clip(shortSite(i.site), REEL_LIMITS.site),
     price: i.price !== null && Number.isFinite(i.price) && i.price > 0 ? i.price : null,
     color: readable(i.color),
+    design: cleanDesign(i.design),
   };
 }
 
@@ -161,4 +234,75 @@ export function readable(hex: string): string {
   let c = toHex(rgb(hex));
   for (let i = 0; i < 24 && contrastOnWhite(c) < 3.4; i++) c = shade(c, -0.08);
   return c;
+}
+
+export type ScenePlan = {
+  template: ReelTemplate;
+  opening: "reveal" | "zoom" | "jump";
+  showcase: "orbit" | "none";
+  priceScene: "cover" | "phone" | "paper" | "none";
+};
+/** The scenes that will really be shown: the user's choices, then the style, then what the photos and price allow. */
+export function planScenes(i: ReelInput, photos: number): ScenePlan {
+  const template = i.template === "auto" ? pickTemplate(i.title, photos) : i.template;
+  const style = {
+    fashion: { opening: "reveal", showcase: "orbit", priceScene: "cover" },
+    detail: { opening: "zoom", showcase: "none", priceScene: "phone" },
+    price: { opening: "jump", showcase: "none", priceScene: "paper" },
+  } as const;
+  const d = i.design;
+  let opening = d.opening === "auto" ? style[template].opening : d.opening;
+  let showcase = d.showcase === "auto" ? style[template].showcase : d.showcase;
+  let priceScene = d.priceScene === "auto" ? style[template].priceScene : d.priceScene;
+  if (photos < 2) {
+    if (opening === "jump") opening = "zoom";
+    showcase = "none";
+  }
+  // The cover still works as a plain product cover; the other two are only about the price.
+  if (i.price === null && priceScene !== "cover") priceScene = "none";
+  return { template, opening, showcase, priceScene };
+}
+
+const light = (hex: string) => 1.05 / contrastOnWhite(hex) - 0.05;
+export function contrast(a: string, b: string): number {
+  const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+/** Moves a colour lighter or darker until it can be read on the given background. */
+export function readableOn(hex: string, back: string): string {
+  const step = light(back) < 0.2 ? 0.08 : -0.08;
+  let c = hex;
+  for (let i = 0; i < 40 && contrast(c, back) < 3.4; i++) c = shade(c, step);
+  return c;
+}
+
+export type Palette = {
+  /** Backdrop: centre, middle, edge. */
+  back: [string, string, string];
+  /** Small lines on the backdrop. */
+  text: string;
+  /** Huge words and the price on the backdrop. */
+  big: string;
+};
+/** `color` must already be a readable brand colour. */
+export function palette(look: ReelDesign["look"], color: string): Palette {
+  if (look === "night")
+    return {
+      back: ["#26304f", "#151c33", "#090d1a"],
+      text: "#f4f6fb",
+      big: readableOn(color, "#26304f"),
+    };
+  if (look === "paper")
+    return {
+      back: ["#fbf5e8", "#f3e9d3", "#dccdae"],
+      text: "#3a2c1b",
+      big: readableOn(color, "#f3e9d3"),
+    };
+  if (look === "bold")
+    return {
+      back: [color, shade(color, -0.12), shade(color, -0.45)],
+      text: "#ffffff",
+      big: "#ffffff",
+    };
+  return { back: ["#ffffff", "#f3f4f6", "#c9cbd3"], text: "#111b35", big: color };
 }

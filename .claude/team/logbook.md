@@ -64,3 +64,7 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Plan: same gate as Promo Video (Creator), checked on the server by `authorizeProductReelFn` before each render. Credits: none charged, same as the existing in-browser "Final video render". No database, credit, price or payment changes.
 - New free dependency: `mediabunny` 1.66.8 (MPL-2.0), loaded only when a reel is made.
 - Evidence: typecheck, 181 tests, build, code review (4 findings fixed); the component run in Chrome at phone width (upload, render, download, cancel, plan refused, Telugu and Hindi text) with stand-in photos. Pending: signed-in check on the preview, real phone speed.
+
+## Photo reel: user picks the style (2027-01-01)
+- Choices: style, background (4), opening, showcase, price scene, transition (5), speed, sound. Live preview plays the real scenes. Last choice is remembered in the browser only. Options live in `DESIGN_OPTIONS` (`src/lib/product-reel/plan.ts`).
+- No change to credits, plans, server code or the database.

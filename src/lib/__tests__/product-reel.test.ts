@@ -1,12 +1,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  cleanDesign,
   cleanInput,
+  contrast,
   contrastOnWhite,
+  DEFAULT_DESIGN,
+  DESIGN_OPTIONS,
   letters,
   missing,
   money,
+  palette,
   pickTemplate,
+  planScenes,
   readable,
   type ReelInput,
 } from "@/lib/product-reel/plan";
@@ -22,6 +28,7 @@ const ok: ReelInput = {
   site: "https://www.mystore.com/",
   color: "#ea580c",
   template: "auto",
+  design: DEFAULT_DESIGN,
 };
 
 describe("pickTemplate", () => {
@@ -79,6 +86,44 @@ describe("text and colour", () => {
     for (const c of ["#ffffff", "#ffee00", "#9be7ff", "junk"])
       expect(contrastOnWhite(readable(c))).toBeGreaterThanOrEqual(3.4);
     expect(readable("#111b35")).toBe("#111b35");
+  });
+});
+
+describe("style choices", () => {
+  const plan = (d: object, photos = 4, more: Partial<ReelInput> = {}) =>
+    planScenes({ ...ok, ...more, design: { ...DEFAULT_DESIGN, ...d } }, photos);
+  it("follows the style until the user picks a scene", () => {
+    expect(plan({})).toMatchObject({ opening: "reveal", showcase: "orbit", priceScene: "cover" });
+    expect(plan({ opening: "jump", showcase: "none", priceScene: "phone" })).toMatchObject({
+      opening: "jump",
+      showcase: "none",
+      priceScene: "phone",
+    });
+  });
+  it("never plans a scene the photos or price can't fill", () => {
+    expect(plan({ opening: "jump", showcase: "orbit" }, 1)).toMatchObject({
+      opening: "zoom",
+      showcase: "none",
+    });
+    expect(plan({ priceScene: "paper" }, 4, { price: null }).priceScene).toBe("none");
+    expect(plan({ priceScene: "cover" }, 4, { price: null }).priceScene).toBe("cover");
+  });
+  it("repairs a broken saved style", () => {
+    expect(cleanDesign(null)).toEqual(DEFAULT_DESIGN);
+    expect(cleanDesign({ look: "night", transition: "explode", x: 1 })).toEqual({
+      ...DEFAULT_DESIGN,
+      look: "night",
+    });
+  });
+  it("keeps words readable on every look with any brand colour", () => {
+    for (const { value } of DESIGN_OPTIONS.look)
+      for (const c of ["#ffee00", "#000000", "#111b35", "#ff0000", "#9be7ff", "#808080"]) {
+        const p = palette(value, readable(c));
+        for (const back of p.back.slice(0, 2)) {
+          expect(contrast(p.big, back)).toBeGreaterThanOrEqual(3);
+          expect(contrast(p.text, back)).toBeGreaterThanOrEqual(3);
+        }
+      }
   });
 });
 

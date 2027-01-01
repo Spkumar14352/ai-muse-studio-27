@@ -1,14 +1,17 @@
 // Product Reel Maker: draws every frame on a 1080x1920 canvas, in the browser.
-// A clean white set, one small line + one huge word at a time, no hard cuts.
+// One small line + one huge word at a time on a plain set; the user picks the set,
+// the scenes, the transition and the pace (see DESIGN_OPTIONS in plan.ts).
 import {
   isRtl,
   letters,
   money,
-  pickTemplate,
+  PACE,
+  palette,
+  planScenes,
   rgba,
   shade,
+  type Palette,
   type ReelInput,
-  type ReelTemplate,
 } from "./plan";
 
 type C = CanvasRenderingContext2D;
@@ -18,8 +21,12 @@ const W = 1080,
   INK = "#111B35";
 export const REEL_W = W;
 export const REEL_H = H;
+/** How long a moving transition takes. */
+const MOVE = 0.5;
+export type ReelPart = "opening" | "points" | "showcase" | "price" | "end";
 /* Set at the start of every frame, so two reels can never mix colours. */
 let HOT = "#ea580c";
+let LOOK: Palette = palette("studio", HOT);
 const F = '"Noto Sans","Noto Sans Telugu","Noto Sans Devanagari",sans-serif';
 const cl = (v: number) => Math.max(0, Math.min(1, v));
 const out = (v: number) => 1 - Math.pow(1 - cl(v), 4);
@@ -43,15 +50,15 @@ const rr = (c: C, x: number, y: number, w: number, h: number, r: number) => {
   c.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
 };
 
-function set(): HTMLCanvasElement {
+function backdrop(back: Palette["back"]): HTMLCanvasElement {
   const v = make(W, H),
     c = v.getContext("2d")!;
-  c.fillStyle = "#d3d4da";
+  c.fillStyle = back[2];
   c.fillRect(0, 0, W, H);
   const g = c.createRadialGradient(W / 2, 820, 80, W / 2, 860, 1180);
-  g.addColorStop(0, "#ffffff");
-  g.addColorStop(0.5, "#f3f4f6");
-  g.addColorStop(1, "rgba(200,202,210,0)");
+  g.addColorStop(0, back[0]);
+  g.addColorStop(0.5, back[1]);
+  g.addColorStop(1, back[2]);
   c.fillStyle = g;
   c.fillRect(0, 0, W, H);
   return v;
@@ -70,7 +77,7 @@ function small(c: C, s: string, y: number, t: number, off: number, px = 46) {
   let x = W / 2 - c.measureText(s).width / 2;
   const sp = c.measureText(" ").width;
   c.textAlign = "left";
-  c.fillStyle = INK;
+  c.fillStyle = LOOK.text;
   words.forEach((w, i) => {
     const e = out((t - i * 0.09) / 0.25),
       b = (1 - e) * 10 + off * 12;
@@ -83,7 +90,7 @@ function small(c: C, s: string, y: number, t: number, off: number, px = 46) {
   });
 }
 /* Huge coloured word: letters blur in from the left. */
-function huge(c: C, s: string, y: number, t: number, off: number, px = 150, fill = HOT) {
+function huge(c: C, s: string, y: number, t: number, off: number, px = 150, fill = LOOK.big) {
   if (t < 0 || off >= 1) return;
   px = fit(c, s, px, 900, 900);
   c.font = `900 ${px}px ${F}`;
@@ -247,7 +254,7 @@ function rays(c: C, x: number, y: number, r: number, t: number) {
   c.lineCap = "round";
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    c.strokeStyle = i % 2 ? HOT : INK;
+    c.strokeStyle = i % 2 ? LOOK.big : LOOK.text;
     c.beginPath();
     c.moveTo(x + Math.cos(a) * r * (0.8 + e * 0.35), y + Math.sin(a) * r * 0.55 * (0.8 + e * 0.35));
     c.lineTo(x + Math.cos(a) * r * (0.9 + e * 0.5), y + Math.sin(a) * r * 0.55 * (0.9 + e * 0.5));
@@ -313,31 +320,47 @@ function lines2(c: C, s: string, max: number): string[] {
   return o;
 }
 
+/* Every photo is fitted whole on the same 4:5 white sheet. Sheets are kept per photo, so
+   trying styles in the live preview doesn't redo the work or fill the phone's memory. */
+const sheets = new WeakMap<object, HTMLCanvasElement>();
+function sheet(p: Pic): HTMLCanvasElement {
+  const old = sheets.get(p);
+  if (old) return old;
+  const v = make(1200, 1500),
+    c = v.getContext("2d")!,
+    k = Math.min(1200 / p.width, 1500 / p.height);
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, 1200, 1500);
+  c.imageSmoothingQuality = "high";
+  c.drawImage(p, 600 - (p.width * k) / 2, 750 - (p.height * k) / 2, p.width * k, p.height * k);
+  sheets.set(p, v);
+  return v;
+}
+const spotsOf = new WeakMap<object, [number, number][]>();
+function details(v: HTMLCanvasElement): [number, number][] {
+  const d = spotsOf.get(v) ?? busy(v);
+  spotsOf.set(v, d);
+  return d;
+}
+
 export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = null) {
-  const kind: ReelTemplate =
-      input.template === "auto" ? pickTemplate(input.title, photos.length) : input.template,
+  const plan = planScenes(input, photos.length),
+    look = palette(input.design.look, input.color),
+    { transition } = input.design,
+    speed = PACE[input.design.pace],
     { hook, brand, site, title: name } = input,
     hasPrice = input.price !== null;
   HOT = input.color;
-  /* Every photo is fitted whole on the same 4:5 white sheet, once, so frames stay fast on a phone. */
-  const pics = photos.slice(0, 6).map((p) => {
-    const v = make(1200, 1500),
-      c = v.getContext("2d")!,
-      k = Math.min(1200 / p.width, 1500 / p.height);
-    c.fillStyle = "#fff";
-    c.fillRect(0, 0, 1200, 1500);
-    c.imageSmoothingQuality = "high";
-    c.drawImage(p, 600 - (p.width * k) / 2, 750 - (p.height * k) / 2, p.width * k, p.height * k);
-    return v;
-  });
+  LOOK = look;
+  const pics = photos.slice(0, 6).map(sheet);
   const pts = input.points,
-    bg = set(),
+    bg = backdrop(look.back),
     word = input.headline,
     at = (i: number) => pics[i % pics.length],
     P = 2,
     amount = input.price ?? 0,
     cost = hasPrice ? money(amount, input.currency) : "";
-  const spots = busy(pics[0]),
+  const spots = details(pics[0]),
     lens = make(800, 1000),
     lc = lens.getContext("2d")!;
   lc.imageSmoothingQuality = "high";
@@ -350,7 +373,7 @@ export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = n
     small(c, hook, 300, u - 0.02, off);
     huge(c, word, 482, u - late, off, 190);
   };
-  const price = (c: C, u: number, y: number, off: number, px = 230) => {
+  const price = (c: C, u: number, y: number, off: number, px = 230, fill = LOOK.big) => {
     if (u < 0) return;
     const z = 1 + 0.12 * Math.max(0, 1 - Math.abs(u - 0.8) / 0.14);
     c.save();
@@ -359,7 +382,7 @@ export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = n
     c.scale(z, z);
     c.font = `900 ${fit(c, cost, px, 860, 900)}px ${F}`;
     c.textAlign = "center";
-    c.fillStyle = HOT;
+    c.fillStyle = fill;
     c.shadowColor = rgba(HOT, 0.3);
     c.shadowBlur = 40;
     c.shadowOffsetY = 14;
@@ -389,7 +412,7 @@ export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = n
       if (e < 1) {
         c.save();
         c.globalAlpha = 1 - cl((e - 0.75) / 0.25);
-        c.fillStyle = "rgba(255,255,255,.96)";
+        c.fillStyle = look.back[1];
         c.font = `700 46px ${F}`;
         const pw = Math.min(900, c.measureText(hook).width + 90);
         rr(c, W / 2 - pw / 2, 238, pw, 92, 46);
@@ -517,7 +540,7 @@ export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = n
       small(c, "see it from", 300, u - 0.1, off);
       huge(c, "Every Angle", 450, u - 0.25, off, 150);
       c.save();
-      c.strokeStyle = HOT;
+      c.strokeStyle = look.big;
       c.lineWidth = 16;
       c.globalAlpha = e * (1 - off);
       c.beginPath();
@@ -714,7 +737,7 @@ export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = n
       c.fillStyle = "#f6eeda";
       edge(6, 1);
       c.fill();
-      if (u > 0.6) price(c, u - 0.6, y + 285, off, 250);
+      if (u > 0.6) price(c, u - 0.6, y + 285, off, 250, HOT);
     },
   };
   const end: Seg = {
@@ -779,42 +802,95 @@ export function reelScenes(photos: Pic[], input: ReelInput, logo: Pic | null = n
     },
   };
 
-  const segs: Seg[] = (
-      {
-        fashion: [reveal, list, orbit, cover, end],
-        detail: hasPrice ? [zoom, list, phone, end] : [zoom, list, end],
-        price: hasPrice ? [jump, list, paper, end] : [jump, list, end],
-      } as Record<ReelTemplate, Seg[]>
-    )[kind].filter((x) => x.len > 0),
+  const parts: [ReelPart, Seg | null][] = [
+      ["opening", { reveal, zoom, jump }[plan.opening]],
+      ["points", pts.length ? list : null],
+      ["showcase", plan.showcase === "orbit" ? orbit : null],
+      ["price", plan.priceScene === "none" ? null : { cover, phone, paper }[plan.priceScene]],
+      ["end", end],
+    ],
+    used = parts.filter((p): p is [ReelPart, Seg] => !!p[1]),
+    segs = used.map((p) => p[1]),
     starts: number[] = [];
-  let len = 0;
+  let total = 0;
   for (const x of segs) {
-    starts.push(len);
-    len += x.len;
+    starts.push(total);
+    total += x.len;
   }
-  function draw(c: C, t: number) {
+  /* The leaving scene is held on its own sheet while the next one comes in. */
+  const held = make(W, H),
+    hc = held.getContext("2d", { alpha: false })!;
+  const scene = (x: C, i: number, u: number, off: number, t: number) => {
+    x.drawImage(bg, 0, 0);
+    segs[i].draw(x, u, off, Math.sin(t * 2.1) * 7);
+  };
+  const reset = (x: C) => {
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalAlpha = 1;
+    x.filter = "none";
+    x.textBaseline = "alphabetic";
+  };
+  function draw(c: C, seconds: number) {
+    const t = seconds * speed;
     HOT = input.color;
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.globalAlpha = 1;
-    c.filter = "none";
-    c.textBaseline = "alphabetic";
-    c.drawImage(bg, 0, 0);
+    LOOK = look;
+    reset(c);
     let i = segs.length - 1;
     while (i && t < starts[i]) i--;
-    const u = t - starts[i];
-    segs[i].draw(
-      c,
-      u,
-      i < segs.length - 1 ? cl((u - segs[i].len + 0.22) / 0.22) : 0,
-      Math.sin(t * 2.1) * 7,
-    );
+    const u = t - starts[i],
+      last = i === segs.length - 1,
+      left = segs[i].len - u;
+    if (transition === "fade") return scene(c, i, u, last ? 0 : cl((0.22 - left) / 0.22), t);
+    if (transition === "flash") {
+      scene(c, i, u, 0, t);
+      const a = Math.max(i ? 1 - u / 0.28 : 0, last ? 0 : 1 - left / 0.1);
+      if (a > 0) {
+        c.globalAlpha = a;
+        c.fillStyle = "#fff";
+        c.fillRect(0, 0, W, H);
+      }
+      return;
+    }
+    const e = io(u / MOVE);
+    if (!i || u >= MOVE) return scene(c, i, u, 0, t);
+    reset(hc);
+    scene(hc, i - 1, segs[i - 1].len + u, 0, t);
+    c.save();
+    if (transition === "slide") {
+      c.drawImage(held, -W * e, 0);
+      c.translate(W * (1 - e), 0);
+      c.beginPath();
+      c.rect(0, 0, W, H);
+      c.clip();
+      scene(c, i, u, 0, t);
+    } else if (transition === "zoom") {
+      scene(c, i, u, 0, t);
+      const z = Math.exp(e * 1.3);
+      c.globalAlpha = 1 - e * e;
+      c.drawImage(held, W / 2 - (W * z) / 2, 960 - 960 * z, W * z, H * z);
+    } else {
+      c.drawImage(held, 0, 0);
+      c.beginPath();
+      c.arc(W / 2, 960, 1 + e * 1120, 0, 7);
+      c.clip();
+      scene(c, i, u, 0, t);
+    }
+    c.restore();
   }
+  const real = (v: number[]) => v.map((x) => x / speed);
   return {
     draw,
-    len,
-    kind,
-    whoosh: starts.map((x) => x + 0.05).concat(pts.slice(1).map((_, i) => starts[1] + (i + 1) * P)),
-    pop: segs.flatMap((x, i) => x.pop.map((p) => p + starts[i])),
-    keys: !site ? [] : Array.from({ length: 13 }, (_, i) => len - 2.8 + 0.78 + i * 0.061),
+    len: total / speed,
+    plan,
+    /** When each part starts, in seconds, so the preview can jump to it. */
+    marks: Object.fromEntries(used.map(([name], i) => [name, starts[i] / speed])) as Partial<
+      Record<ReelPart, number>
+    >,
+    sound: input.design.sound,
+    whoosh: real(
+      starts.map((x) => x + 0.05).concat(pts.slice(1).map((_, i) => starts[1] + (i + 1) * P)),
+    ),
+    pop: real(segs.flatMap((x, i) => x.pop.map((p) => p + starts[i]))),
+    keys: !site ? [] : real(Array.from({ length: 13 }, (_, i) => total - 2.8 + 0.78 + i * 0.061)),
   };
 }

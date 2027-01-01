@@ -13,18 +13,19 @@ import { CreatorFlowSelect } from "@/components/ui/creator-flow-select";
 import { listBrandKitsFn } from "@/lib/brand-kit.functions";
 import { safeName, saveBlob } from "@/lib/downloads";
 import { saveUrlToLibrary } from "@/lib/save-to-library";
+import { ReelStylePicker } from "./ReelStylePicker";
+import { readSavedStyle, saveStyle } from "@/lib/product-reel/saved-style";
 import { authorizeProductReelFn } from "@/lib/product-reel.functions";
 import {
   CURRENCIES,
   REEL_LIMITS as MAX,
-  REEL_TEMPLATES,
+  DEFAULT_DESIGN,
   missing,
   type ReelInput,
-  type ReelTemplateChoice,
 } from "@/lib/product-reel/plan";
 
 type Photo = { id: string; url: string; canvas: HTMLCanvasElement };
-type Made = { url: string; blob: Blob; hasSound: boolean; title: string; saved: boolean };
+type Made = { url: string; blob: Blob; soundMissing: boolean; title: string; saved: boolean };
 
 const START: ReelInput = {
   title: "",
@@ -37,6 +38,7 @@ const START: ReelInput = {
   site: "",
   color: "#ea580c",
   template: "auto",
+  design: DEFAULT_DESIGN,
 };
 const POINT_HINTS = ["100% cotton", "Slim fit", "Sizes S to 3XL"];
 
@@ -90,6 +92,12 @@ export function ProductReelMaker() {
     },
     [],
   );
+
+  // Start from the style this person used last time in this browser.
+  useEffect(() => {
+    const last = readSavedStyle();
+    if (last) setForm((f) => ({ ...f, ...last }));
+  }, []);
 
   // Start from the default brand kit, without touching anything already typed.
   const kits = useQuery({ queryKey: ["brand-kits"], queryFn: () => listKits(), staleTime: 60_000 });
@@ -166,7 +174,7 @@ export function ProductReelMaker() {
       setMade({
         url: URL.createObjectURL(r.blob),
         blob: r.blob,
-        hasSound: r.hasSound,
+        soundMissing: r.soundMissing,
         title: input.title.trim(),
         saved: false,
       });
@@ -388,17 +396,18 @@ export function ProductReelMaker() {
                 )}
               </div>
             </Field>
-            <div className="sm:col-span-2">
-              <Field id="pr-style" label="Style">
-                <CreatorFlowSelect
-                  id="pr-style"
-                  value={form.template}
-                  options={REEL_TEMPLATES}
-                  onValueChange={(v) => set({ template: v as ReelTemplateChoice })}
-                />
-              </Field>
-            </div>
           </section>
+
+          <ReelStylePicker
+            input={input}
+            photos={photos}
+            logo={logo}
+            paused={busy}
+            onChange={(patch) => {
+              set(patch);
+              saveStyle({ template: form.template, design: form.design, ...patch });
+            }}
+          />
 
           {busy ? (
             <div className="space-y-3" role="status">
@@ -441,7 +450,7 @@ export function ProductReelMaker() {
                 playsInline
                 className="aspect-[9/16] w-full rounded-xl bg-black"
               />
-              {!made.hasSound && (
+              {made.soundMissing && (
                 <p className="text-xs text-amber-400">
                   This browser can't add sound, so the video is silent. Use Chrome on Windows, Mac
                   or Android for sound.
@@ -469,7 +478,7 @@ export function ProductReelMaker() {
             </>
           ) : (
             <div className="grid aspect-[9/16] w-full place-items-center rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              Your 9:16 reel shows here, up to 17 seconds long.
+              Your 9:16 reel shows here, ready to post.
             </div>
           )}
         </div>

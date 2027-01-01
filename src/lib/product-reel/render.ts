@@ -24,7 +24,16 @@ export async function loadPhoto(src: Blob): Promise<HTMLCanvasElement> {
   return v;
 }
 
-export type ReelResult = { blob: Blob; seconds: number; hasSound: boolean };
+/** Loads only the letters this reel needs. */
+export async function loadReelFonts(i: ReelInput): Promise<void> {
+  const text = [i.title, i.hook, i.headline, i.brand, ...i.points].join("");
+  await promoFontCss("en");
+  if (/[\u0C00-\u0C7F]/.test(text)) await promoFontCss("te");
+  if (/[\u0900-\u097F]/.test(text)) await promoFontCss("hi");
+}
+
+/** `soundMissing`: sound was wanted, but this browser can't encode it. */
+export type ReelResult = { blob: Blob; seconds: number; soundMissing: boolean };
 
 export async function renderProductReel(opts: {
   photos: HTMLCanvasElement[];
@@ -39,10 +48,7 @@ export async function renderProductReel(opts: {
     throw new Error(UNSUPPORTED);
 
   const input = cleanInput(opts.input);
-  const text = [input.title, input.hook, input.headline, input.brand, ...input.points].join("");
-  await promoFontCss("en");
-  if (/[\u0C00-\u0C7F]/.test(text)) await promoFontCss("te");
-  if (/[\u0900-\u097F]/.test(text)) await promoFontCss("hi");
+  await loadReelFonts(input);
 
   const view = document.createElement("canvas");
   view.width = REEL_W;
@@ -56,8 +62,9 @@ export async function renderProductReel(opts: {
   const video = new m.CanvasSource(view, { codec: "avc", bitrate: 8e6, keyFrameInterval: 1 });
   file.addVideoTrack(video, { frameRate: FPS });
   const aac = { numberOfChannels: 2, sampleRate: 48000, bitrate: 128e3 };
-  const hasSound = await m.canEncodeAudio("aac", aac).catch(() => false);
-  const sound = hasSound ? new m.AudioBufferSource({ codec: "aac", bitrate: 128e3 }) : null;
+  const wanted = input.design.sound !== "none";
+  const canSound = wanted && (await m.canEncodeAudio("aac", aac).catch(() => false));
+  const sound = canSound ? new m.AudioBufferSource({ codec: "aac", bitrate: 128e3 }) : null;
   if (sound) file.addAudioTrack(sound);
 
   try {
@@ -83,5 +90,9 @@ export async function renderProductReel(opts: {
     throw e;
   }
   if (!target.buffer) throw new Error("The video file came out empty. Please try again.");
-  return { blob: new Blob([target.buffer], { type: "video/mp4" }), seconds: scenes.len, hasSound };
+  return {
+    blob: new Blob([target.buffer], { type: "video/mp4" }),
+    seconds: scenes.len,
+    soundMissing: wanted && !canSound,
+  };
 }
