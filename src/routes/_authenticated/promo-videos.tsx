@@ -23,7 +23,8 @@ import { Card } from "@/components/ui/card";
 import { CreatorFlowSelect } from "@/components/ui/creator-flow-select";
 import { supabase } from "@/integrations/supabase/client";
 import { ProjectsSection } from "@/components/projects-section";
-import { useQueryClient } from "@tanstack/react-query";
+import { posterFromImage } from "@/lib/video-poster";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convertRenderToMp4 } from "@/lib/transcode-client";
 import { saveOutput } from "@/lib/local-store";
 import { useAccess, getAvailableCredits } from "@/lib/access";
@@ -174,6 +175,23 @@ function PromoVideosPage() {
 
 
   useEffect(() => { saveDraft(draft); }, [draft]);
+
+  // After a refresh the finished video is no longer in memory: open the saved copy.
+  const reopen = draft.step === 4 && !draft.videoUrl ? draft.projectId : null;
+  const savedVideo = useQuery({
+    queryKey: ["promo-saved-video", reopen],
+    enabled: !!reopen,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("projects").select("metadata").eq("id", reopen!).maybeSingle();
+      if (error) throw error;
+      const path = (data?.metadata as { render_path?: string } | null)?.render_path;
+      if (!path) return null;
+      const signed = await supabase.storage.from("renders").createSignedUrl(path, 60 * 60 * 24);
+      if (signed.error) throw signed.error;
+      return signed.data.signedUrl;
+    },
+  });
 
   const fmt = PROMO_FORMATS_BY_ID[draft.brief.format];
   const setBrief = useCallback(
@@ -394,6 +412,7 @@ function PromoVideosPage() {
       cta: plan.cta,
       objective: draft.brief.goal,
       format: "promo_video",
+      poster_url: await posterFromImage(stills.find(Boolean)),
       metadata: {
         brief: draft.brief,
         plan,
@@ -527,7 +546,8 @@ function PromoVideosPage() {
         {draft.step === 4 && draft.plan && (
           <ReviewStep
             plan={draft.plan}
-            videoUrl={draft.videoUrl}
+            videoUrl={draft.videoUrl ?? savedVideo.data ?? null}
+            loading={savedVideo.isLoading}
             sceneImages={draft.sceneImages}
             fmt={fmt}
             onRerender={runGeneration}
@@ -1063,10 +1083,11 @@ function GenerateStep({
 // ---------- Step 5: Review ----------
 
 function ReviewStep({
-  plan, videoUrl, sceneImages, fmt, onRerender, onBack, onReset,
+  plan, videoUrl, loading, sceneImages, fmt, onRerender, onBack, onReset,
 }: {
   plan: PromoPlan;
   videoUrl: string | null;
+  loading: boolean;
   sceneImages: (string | null)[];
   fmt: typeof PROMO_FORMATS[number];
   onRerender: () => void;
@@ -1100,8 +1121,8 @@ function ReviewStep({
             {videoUrl ? (
               <video src={videoUrl} controls playsInline className="w-full max-h-[540px] bg-black" />
             ) : (
-              <div className="grid aspect-video place-items-center text-sm text-muted-foreground">
-                Your video is being finalised — hit Retry if you don't see it.
+              <div className="grid aspect-video place-items-center px-4 text-center text-sm text-muted-foreground">
+                {loading ? "Opening your video…" : "This video wasn't saved. Use Re-render to make it again."}
               </div>
             )}
           </div>
@@ -1139,7 +1160,7 @@ function ReviewStep({
         {plan.scenes.map((s, i) => {
           const img = sceneImages[i];
           return (
-            <div key={i} className="overflow-hidden rounded-lg border border-border bg-white/5 aspect-video">
+            <div key={i} className={`overflow-hidden rounded-lg border border-border bg-white/5 ${fmt.aspect === "9:16" ? "aspect-[9/16]" : fmt.aspect === "1:1" ? "aspect-square" : "aspect-video"}`}>
               {img ? <img src={img} alt={`Scene ${s.n}`} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-[10px] text-muted-foreground">Scene {s.n}</div>}
             </div>
           );

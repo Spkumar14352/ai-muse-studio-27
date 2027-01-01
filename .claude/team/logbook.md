@@ -63,3 +63,8 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Symptom: Business Promo "Couldn't start generation". Ledger error: OpenRouter 404, `google/gemini-2.5-flash` is no longer available. Every text AI feature used it or `gemini-2.5-pro`.
 - Fix in `src/lib/ai-provider.ts`: 2.5 Flash goes to `gemini-3.1-flash-lite`, 2.5 Pro to `gemini-3.8-flash`; one retry on another model when a model is gone (not for Promo Studio, whose budget is fixed up front). Least thinking by default so answers aren't cut short.
 - No change to credits, prices or plans. Not yet called against the real OpenRouter API: the key exists only in production.
+
+## Promo videos shown properly (2027-01-01)
+- Symptom: finished promos appeared as plain colour cards; the Review step lost its video after a refresh; YouTube Short / Facebook Reel promos opened in a wide frame.
+- New promos save a small cover (`src/lib/video-poster.ts`). Older ones show a frame of their own video. A promo with no saved file says so. Cards and the project player use each promo's own shape.
+- No database, credit, plan or auth changes. Open: promos are made without voice or music even when chosen (needs SPK's decision, voice costs credits); square ads are drawn wide first.

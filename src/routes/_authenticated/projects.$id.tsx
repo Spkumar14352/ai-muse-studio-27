@@ -497,6 +497,7 @@ function ProjectView() {
           voiceLanguage={projectVoiceLanguage(project)}
           platform={project.platform}
           contentType={project.content_type}
+          savedAspect={project.content_type === "promo_video" ? project.aspect_ratio : null}
           music={project.music}
           projectId={project.id}
           userId={project.user_id}
@@ -640,13 +641,15 @@ type Scene = { n: number; visual: string; voiceover: string; duration: string; o
 
 
 function VideoPreview({
-  scenes, title, styleImage, styleId, platform, contentType, music,
+  scenes, title, styleImage, styleId, platform, contentType, savedAspect, music,
   projectId, userId, outputId, existingVideoUrl, existingDiagnostics, imagePrompts, publishKit, publishStatus,
   fallbackCaption, fallbackHashtags, voiceId, voiceLanguage,
 }: {
   scenes: Scene[]; title: string; styleImage: string;
   styleId?: string | null;
   platform?: string | null; contentType?: string | null; music?: string | null;
+  /** The finished video's own shape, when the project recorded it. */
+  savedAspect?: string | null;
   projectId: string; userId: string; outputId: string | null;
   existingVideoUrl: string | null; existingDiagnostics?: unknown;
   imagePrompts?: Array<{ n: number; prompt: string; style: string }>;
@@ -794,6 +797,11 @@ function VideoPreview({
 
   const isVertical = contentType === "short_reel" || platform === "tiktok" || platform === "instagram";
   const aspect = isVertical ? "aspect-[9/16] max-w-[340px]" : "aspect-video w-full";
+  const playerAspect =
+    savedAspect === "9:16" ? "aspect-[9/16] max-w-[340px]"
+    : savedAspect === "1:1" ? "aspect-square max-w-[480px]"
+    : savedAspect === "16:9" ? "aspect-video w-full"
+    : aspect;
   const totalScenes = scenes.length;
   const ratio = isVertical ? "9:16" : "16:9";
   /** Download / export / publish only for a finished render — hidden while a render runs. */
@@ -1674,7 +1682,8 @@ function VideoPreview({
           src={videoUrl}
           onError={onVideoError}
           onLoadedMetadata={onVideoLoaded}
-          className={`${aspect} mx-auto rounded-xl bg-black w-full`}
+          playsInline
+          className={`${playerAspect} mx-auto rounded-xl bg-black w-full`}
         />
       ) : (
         <div className={`relative ${aspect} mx-auto rounded-xl overflow-hidden bg-black`}>
