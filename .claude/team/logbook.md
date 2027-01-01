@@ -58,3 +58,9 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## Main verification repaired (2026-12-31)
 - Regenerated `src/routeTree.gen.ts` (missing `/api/public/hooks/hq-dry-run`) and pointed the provider import guard at `providers/image-request.server.ts`, where the image handler moved. Added checks for auth, then charge, then provider order, and for who may load the handler. No app behaviour changed.
 - Evidence: typecheck clean, 162/162 tests, build and render e2e pass. The publish-approval DB script needs Docker and runs in CI.
+
+## Photo reel in Business Promo (2027-01-01)
+- New second mode on `/promo-videos`: product photos, price, points and brand in, 9:16 MP4 with sound out. Three styles, picked from the product name. Engine in `src/lib/product-reel/`, page in `src/components/product-reel/`. Rendered in the browser; no AI provider call.
+- Plan: same gate as Promo Video (Creator), checked on the server by `authorizeProductReelFn` before each render. Credits: none charged, same as the existing in-browser "Final video render". No database, credit, price or payment changes.
+- New free dependency: `mediabunny` 1.66.8 (MPL-2.0), loaded only when a reel is made.
+- Evidence: typecheck, 181 tests, build, code review (4 findings fixed); the component run in Chrome at phone width (upload, render, download, cancel, plan refused, Telugu and Hindi text) with stand-in photos. Pending: signed-in check on the preview, real phone speed.

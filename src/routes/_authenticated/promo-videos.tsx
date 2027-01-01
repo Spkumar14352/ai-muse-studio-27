@@ -23,6 +23,7 @@ import { Card } from "@/components/ui/card";
 import { CreatorFlowSelect } from "@/components/ui/creator-flow-select";
 import { supabase } from "@/integrations/supabase/client";
 import { ProjectsSection } from "@/components/projects-section";
+import { ProductReelMaker } from "@/components/product-reel/ProductReelMaker";
 import { useQueryClient } from "@tanstack/react-query";
 import { convertRenderToMp4 } from "@/lib/transcode-client";
 import { saveOutput } from "@/lib/local-store";
@@ -52,7 +53,7 @@ export const Route = createFileRoute("/_authenticated/promo-videos")({
       { name: "description", content: "Create high-converting promotional videos for your product, brand or service across Reels, Shorts, TikTok, YouTube and social ads." },
     ],
   }),
-  component: PromoVideosPage,
+  component: PromoPage,
 });
 
 // ---------- Constants ----------
@@ -145,6 +146,45 @@ function saveDraft(d: Draft) {
 }
 
 // ---------- Page ----------
+
+const MODES = [
+  { id: "ai", label: "AI promo", note: "AI plan, scenes and voice. Uses credits." },
+  { id: "photo", label: "Photo reel", note: "Your photos, ready in minutes. No credits." },
+] as const;
+
+/** Two ways to make a promo: the AI wizard, or a quick reel straight from product photos. */
+function PromoPage() {
+  const [mode, setMode] = useState<(typeof MODES)[number]["id"]>("ai");
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl md:text-4xl font-bold">Business Promo</h1>
+        <p className="text-muted-foreground mt-1.5">Videos built around your real product photos.</p>
+      </div>
+      <div role="group" aria-label="Kind of promo" className="grid gap-3 sm:grid-cols-2">
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-pressed={mode === m.id}
+            onClick={() => setMode(m.id)}
+            className={`rounded-2xl border p-4 text-left transition-colors ${mode === m.id ? "border-primary bg-primary/10" : "border-border hover:border-primary/50"}`}
+          >
+            <span className="block font-semibold">{m.label}</span>
+            <span className="block text-sm text-muted-foreground">{m.note}</span>
+          </button>
+        ))}
+      </div>
+      {/* Both stay mounted so switching never loses a form or stops a render. */}
+      <div hidden={mode !== "ai"}>
+        <PromoVideosPage />
+      </div>
+      <div hidden={mode !== "photo"}>
+        <ProductReelMaker />
+      </div>
+    </div>
+  );
+}
 
 function PromoVideosPage() {
   const queryClient = useQueryClient();
@@ -463,11 +503,8 @@ function PromoVideosPage() {
   return (
     <>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-          <div>
-            <h1 className="text-3xl md:text-4xl font-bold">Business Promo</h1>
-            <p className="text-muted-foreground mt-1.5">A promo video built around your real product photos — you approve the plan before anything is made.</p>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">You approve the plan before anything is made.</p>
           {(draft.step > 0 || draft.brief.productName) && (
             <Button variant="ghost" size="sm" onClick={resetAll}>Start over</Button>
           )}
