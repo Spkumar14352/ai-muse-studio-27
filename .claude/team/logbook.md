@@ -58,3 +58,8 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 ## Main verification repaired (2026-12-31)
 - Regenerated `src/routeTree.gen.ts` (missing `/api/public/hooks/hq-dry-run`) and pointed the provider import guard at `providers/image-request.server.ts`, where the image handler moved. Added checks for auth, then charge, then provider order, and for who may load the handler. No app behaviour changed.
 - Evidence: typecheck clean, 162/162 tests, build and render e2e pass. The publish-approval DB script needs Docker and runs in CI.
+
+## Hotfix: retired AI model (2027-01-01)
+- Symptom: Business Promo "Couldn't start generation". Ledger error: OpenRouter 404, `google/gemini-2.5-flash` is no longer available. Every text AI feature used it or `gemini-2.5-pro`.
+- Fix in `src/lib/ai-provider.ts`: 2.5 Flash goes to `gemini-3.1-flash-lite`, 2.5 Pro to `gemini-3.8-flash`; one retry on another model when a model is gone (not for Promo Studio, whose budget is fixed up front). Least thinking by default so answers aren't cut short.
+- No change to credits, prices or plans. Not yet called against the real OpenRouter API: the key exists only in production.
