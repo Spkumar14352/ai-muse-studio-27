@@ -6,6 +6,7 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { chargeMiddleware } from "@/lib/credits-guard.server";
 
 // ---------- Format registry ----------
 
@@ -195,7 +196,7 @@ Rules:
 // ---------- Server functions ----------
 
 export const planPromoVideoFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, chargeMiddleware("promo_plan")])
   .inputValidator((i: PromoBrief) => {
     if (!i.productName?.trim()) throw new Error("Product name required");
     if (!i.topic?.trim()) throw new Error("Topic required");
@@ -251,7 +252,7 @@ export const planPromoVideoFn = createServerFn({ method: "POST" })
   });
 
 export const regeneratePromoSceneFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, chargeMiddleware("promo_scene_regen")])
   .inputValidator((i: {
     brief: PromoBrief;
     scene: PromoScene;

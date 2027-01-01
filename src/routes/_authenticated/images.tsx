@@ -1,3 +1,4 @@
+import { imageProjectColumns, toDataUrl } from "@/lib/image-project";
 import { createFileRoute } from "@tanstack/react-router";
 import { PublishButton } from "@/components/publish-actions";
 import { useEffect, useMemo, useState } from "react";
@@ -40,7 +41,7 @@ const RATIOS = ["1:1", "9:16", "16:9", "4:5"];
 const BATCH_OPTIONS = [1, 2, 4, 8];
 const LS_STATE = "creatorflow:images:v4";
 
-type ResultItem = { id: string; prompt: string; style: string; ratio: string; image: string };
+type ResultItem = { id: string; prompt: string; style: string; ratio: string; image: string; thumb: string };
 
 type DebugInfo = {
   requestedAt: string;
@@ -118,13 +119,21 @@ function ImagesPage() {
       if (!userId) throw new Error("Not signed in yet");
       const { data, error } = await supabase
         .from("projects")
-        .select("id, topic, style, thumbnail_url, aspect_ratio, created_at")
+        .select("id, topic, style, thumbnail_url, aspect_ratio, created_at, image_path:metadata->>image_path")
         .eq("user_id", userId)
         .eq("content_type", "ai_image")
         .not("thumbnail_url", "is", null)
         .order("created_at", { ascending: false })
         .limit(100);
       if (error) throw error;
+      const paths = (data ?? []).flatMap((r) => (r.image_path ? [r.image_path] : []));
+      const full = new Map<string, string>();
+      if (paths.length) {
+        const { data: signed } = await supabase.storage
+          .from("library")
+          .createSignedUrls(paths, 60 * 60 * 24, { download: true });
+        for (const s of signed ?? []) if (s.path && s.signedUrl) full.set(s.path, s.signedUrl);
+      }
       return (data ?? [])
         .filter((r) => !!r.thumbnail_url)
         .map((r) => ({
@@ -132,7 +141,8 @@ function ImagesPage() {
           prompt: (r.topic as string) ?? "",
           style: (r.style as string) ?? "cinematic",
           ratio: (r.aspect_ratio as string | null) ?? "1:1",
-          image: r.thumbnail_url as string,
+          image: full.get(r.image_path ?? "") ?? (r.thumbnail_url as string),
+          thumb: r.thumbnail_url as string,
         }));
     },
   });
@@ -216,7 +226,8 @@ function ImagesPage() {
     const title = `Stock: ${item.title}`.slice(0, 80);
     const { error } = await supabase.from("projects").insert({
       user_id: access.userId, title, content_type: "ai_image",
-      topic: title, style: "stock", status: "generated", thumbnail_url: image, aspect_ratio: r,
+      topic: title, style: "stock", status: "generated", aspect_ratio: r,
+      ...(await imageProjectColumns(image, { title, ratio: r, style: "stock" })),
     });
     if (error) throw new Error("Couldn't save the photo to your images");
     qc.invalidateQueries({ queryKey: ["images-library"] });
@@ -281,14 +292,13 @@ function ImagesPage() {
         });
         setHistory(readPromptHistory());
         const title = p.trim().slice(0, 80) || `AI image (${styleLabel || "custom"})`;
-        const rows = ok.map((res) => ({
-          user_id: access.userId, title, content_type: "ai_image",
-          topic: p, style: s, status: "generated", thumbnail_url: res.image, aspect_ratio: r,
-        }));
-        // Keep a copy in the Media Library (account storage), not just here.
-        void import("@/lib/save-to-library").then(({ saveUrlToLibrary }) => Promise.all(ok.map((res) =>
-          saveUrlToLibrary({ url: res.image, kind: "image", title, tags: ["image", r], metadata: { ratio: r, style: s } })
-            .catch((e) => console.warn("[library] image save failed", e)))));
+        const rows = await Promise.all(
+          ok.map(async (res) => ({
+            user_id: access.userId, title, content_type: "ai_image",
+            topic: p, style: s, status: "generated", aspect_ratio: r,
+            ...(await imageProjectColumns(res.image, { title, ratio: r, style: s })),
+          })),
+        );
         const { error: pErr } = await supabase.from("projects").insert(rows);
         if (pErr) toast.error("Saved images could not be persisted");
         qc.invalidateQueries({ queryKey: ["images-library"] });
@@ -348,7 +358,7 @@ function ImagesPage() {
         prompt: row.prompt || "edit this image",
         style: STYLES.find((x) => x.id === row.style)?.label ?? row.style,
         ratio: row.ratio,
-        image: row.image,
+        image: await toDataUrl(row.image),
         operation: op,
         maskHint: opts?.maskHint,
         outpaintDirection: opts?.direction,
@@ -359,7 +369,8 @@ function ImagesPage() {
         title: `${op}: ${row.prompt.slice(0, 60)}`,
         content_type: "ai_image",
         topic: row.prompt, style: row.style, status: "generated",
-        thumbnail_url: image,
+        ...(await imageProjectColumns(image, { title: `${op}: ${row.prompt.slice(0, 60)}`, ratio: row.ratio, style: row.style })),
+        aspect_ratio: row.ratio,
       });
       if (pErr) toast.error("Save failed");
       qc.invalidateQueries({ queryKey: ["images-library"] });
@@ -917,7 +928,7 @@ function ImageCard({
       <button onClick={onOpen}
         className={`${aspectClass} relative overflow-hidden flex items-end p-3 w-full text-left cursor-zoom-in`}
         aria-label="View full screen">
-        <img src={row.image} alt={row.prompt} loading="lazy"
+        <img src={row.thumb} alt={row.prompt} loading="lazy"
           className="absolute inset-0 w-full h-full object-cover transition-transform group-hover:scale-105" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
         <span className="relative text-white text-xs glass px-2 py-1 rounded">{row.style === AS_DESCRIBED_STYLE ? "as described" : row.style} · {row.ratio}</span>

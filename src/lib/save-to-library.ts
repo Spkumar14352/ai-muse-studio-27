@@ -14,7 +14,7 @@ export async function saveUrlToLibrary(opts: {
   title: string;
   tags?: string[];
   metadata?: Record<string, string | number | boolean | null>;
-}): Promise<void> {
+}): Promise<string> {
   const { data: userData } = await supabase.auth.getUser();
   if (!userData.user) throw new Error("Not signed in");
   const res = await fetch(opts.url);
@@ -39,4 +39,5 @@ export async function saveUrlToLibrary(opts: {
       metadata: opts.metadata ?? {},
     },
   });
+  return path;
 }

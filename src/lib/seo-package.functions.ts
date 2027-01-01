@@ -8,6 +8,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { chargeMiddleware } from "@/lib/credits-guard.server";
 import { z } from "zod";
 import type { JsonValue } from "@/lib/generation-jobs.functions";
 import { gatewayChatJson } from "@/lib/ai-gateway.server";
@@ -117,7 +118,7 @@ function userPrompt(input: SeoPackageInput): string {
 }
 
 export const generateSeoPackageFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, chargeMiddleware("seo_package")])
   .inputValidator((v: unknown) => inputSchema.parse(v))
   .handler(async ({ data, context }) => {
     // Create + reserve credits via the shared job service.
@@ -126,7 +127,7 @@ export const generateSeoPackageFn = createServerFn({ method: "POST" })
         jobType: `seo_${data.contentType}`,
         projectId: data.projectId ?? null,
         requestPayload: { contentType: data.contentType, topic: data.topic, length: data.length } as never,
-        creditsEstimated: 0, // the page already reserved credits via runWithCredits
+        creditsEstimated: 0, // chargeMiddleware already reserved the credits
         provider: "lovable-gateway",
         idempotencyKey: data.idempotencyKey,
     });
@@ -175,7 +176,7 @@ export const generateSeoPackageFn = createServerFn({ method: "POST" })
   });
 
 export const regenerateSeoSectionFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, chargeMiddleware("seo_regen")])
   .inputValidator((v: unknown) =>
     z.object({
       projectId: z.string().uuid(),
@@ -191,7 +192,7 @@ export const regenerateSeoSectionFn = createServerFn({ method: "POST" })
         jobType: `seo_section_${data.instruction}`,
         projectId: data.projectId,
         requestPayload: { sectionKey: data.sectionKey, instruction: data.instruction } as never,
-        creditsEstimated: 0, // charged by the page
+        creditsEstimated: 0, // charged by chargeMiddleware
         provider: "lovable-gateway",
         idempotencyKey: data.idempotencyKey,
     });

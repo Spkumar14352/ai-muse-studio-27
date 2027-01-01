@@ -7,8 +7,15 @@
  *
  *   /marketplace  — no items to sell yet
  *   /agents       — thin wrapper over the same text AI as AI Strategy
+ *   /series, /tools, /auto-dm — coming soon, nothing to use yet
  */
-export const HIDDEN_PATHS: readonly string[] = ["/marketplace", "/agents"];
+export const HIDDEN_PATHS: readonly string[] = [
+  "/marketplace",
+  "/agents",
+  "/series",
+  "/tools",
+  "/auto-dm",
+];
 
 /**
  * Connected Accounts (/connections) shows in the sidebar only once an admin

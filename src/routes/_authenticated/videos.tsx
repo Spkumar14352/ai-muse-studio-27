@@ -40,6 +40,10 @@ import { ScriptRewritePanel } from "@/components/script-rewrite-panel";
 import { SCRIPT_MAX_CHARS, estimateScriptSeconds, splitScriptIntoLines } from "@/lib/script-to-video";
 import { findLanguage } from "@/lib/languages";
 import { useAccess, getAvailableCredits } from "@/lib/access";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { getRenderPolicyFn } from "@/lib/render-policy.functions";
+import { SectionLinks, VIDEO_TOOLS } from "@/components/section-links";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   estimateMotionCredits,
@@ -858,6 +862,8 @@ function VideosPage() {
 
       {view === "landing" && (
         <>
+          <SectionLinks items={VIDEO_TOOLS} />
+          <FreeVideoNote />
           <StudioServerRender />
           {inProgress.length > 0 && (
             <InProgressJobs jobs={inProgress} onResume={resumeJob} onDiscard={discardJob} />
@@ -1041,6 +1047,26 @@ function handoffDuration(h: ResearchPrefill | null): DurationSec | undefined {
   return options.reduce((best, d) => (Math.abs(d - h.duration!) < Math.abs(best - h.duration!) ? d : best), options[0]);
 }
 
+/** What people without a video plan get: one video, with a watermark. */
+function useRenderPolicy() {
+  return useQuery({ queryKey: ["access", "render-policy"], queryFn: () => getRenderPolicyFn() }).data;
+}
+
+function FreeVideoNote() {
+  const policy = useRenderPolicy();
+  if (!policy?.watermark) return null;
+  return (
+    <div className="glass rounded-2xl border border-border p-4 text-sm">
+      {policy.freeVideoUsed
+        ? "You've made your free video. Upgrade to Creator to make more, without the watermark. "
+        : "Your first video is free and has a small CreatorFlow watermark. It uses your credits, so 30 seconds is a good length. "}
+      <Link to="/pricing" className="font-semibold text-primary underline">
+        See plans
+      </Link>
+    </div>
+  );
+}
+
 function InputScreen({ onGenerate, initialTopic, initialRatio, initialVideoType, initialDuration, autogen, initialMode, template }: {
   template?: ShowcaseTemplate;
   initialMode?: "idea" | "script";
@@ -1111,6 +1137,14 @@ function InputScreen({ onGenerate, initialTopic, initialRatio, initialVideoType,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autogen, title]);
 
+
+  // A 60-second video can cost more than the sign-up credits, so the free one starts at 30.
+  const policy = useRenderPolicy();
+  const onTrial = policy?.watermark === true;
+  const canMake = !policy?.freeVideoUsed;
+  useEffect(() => {
+    if (onTrial && !template && !initialDuration) setDuration(30);
+  }, [onTrial, template, initialDuration]);
 
   const isCustom = niche === "custom";
   const currentNiche = useMemo(() => NICHES.find((n) => n.id === niche) ?? NICHES[0], [niche]);
@@ -1250,6 +1284,7 @@ function InputScreen({ onGenerate, initialTopic, initialRatio, initialVideoType,
 
   const summary = (
     <div className="glass rounded-2xl p-5 space-y-3">
+      <FreeVideoNote />
       <div className="font-semibold">Summary</div>
       <SummaryRow label="Mode" value={mode === "script" ? "Script → Video" : "Idea → Video"} />
       <SummaryRow label="Language" value={findLanguage(langCode)?.id ?? langCode} />
@@ -1289,7 +1324,7 @@ function InputScreen({ onGenerate, initialTopic, initialRatio, initialVideoType,
       )}
       <button
         onClick={submit}
-        disabled={!ready}
+        disabled={!ready || !canMake}
         className="w-full rounded-xl gradient-primary text-white px-6 py-3 text-sm font-semibold flex items-center justify-center gap-2 shadow-[var(--shadow-glow)] hover:brightness-110 transition disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Wand2 className="w-4 h-4" /> {mode === "script" ? "Plan scenes from my script" : "Generate video"}

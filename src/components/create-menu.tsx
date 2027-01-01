@@ -40,7 +40,6 @@ const ITEMS: Item[] = [
   { to: "/linkedin-posts/new", gate: "/linkedin-posts", label: "LinkedIn post", desc: "Posts that sound like you", icon: Linkedin, tone: "bg-emerald-500/15 text-emerald-400" },
   { to: "/captions", gate: "/captions", label: "Captions", desc: "Hooks & hashtags", icon: Type, tone: "bg-emerald-500/15 text-emerald-400" },
   { to: "/model-studio", gate: "/model-studio", label: "Model shots", desc: "Your product on AI models", icon: Clapperboard, tone: "bg-amber-500/15 text-amber-400" },
-  { to: "/create", gate: "/create", label: "AI Studio", desc: "Brief the agent team", icon: Bot, tone: "bg-amber-500/15 text-amber-400" },
 ];
 
 export function CreateMenuHost() {

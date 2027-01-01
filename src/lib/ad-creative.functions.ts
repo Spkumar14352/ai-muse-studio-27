@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { chargeMiddleware } from "@/lib/credits-guard.server";
 
 export type AdCopy = {
   headline: string;
@@ -25,7 +26,7 @@ const input = z.object({
 });
 
 export const writeAdCopyFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, chargeMiddleware("ad_copy")])
   .inputValidator((d: unknown) => input.parse(d))
   .handler(async ({ data }): Promise<AdCopy> => {
     const { gatewayChatJson } = await import("@/lib/ai-gateway.server");

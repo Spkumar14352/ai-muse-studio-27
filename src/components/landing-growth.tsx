@@ -70,6 +70,9 @@ export function PainSection() {
           >
             Make my first video free · 50 credits
           </Link>
+          <p className="mt-2 text-xs text-muted-foreground">
+            One free video with a small CreatorFlow watermark.
+          </p>
         </div>
       </div>
     </section>

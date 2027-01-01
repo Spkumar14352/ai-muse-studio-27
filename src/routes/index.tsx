@@ -19,7 +19,6 @@ import {
 import { LandingPricingTabs } from "@/components/landing-pricing-tabs";
 import { ComparisonSection } from "@/components/comparison/ComparisonSection";
 import { EXTRA_FAQ } from "@/lib/landing-content";
-import { ComingSoonToolsSection } from "@/components/coming-soon-tools-section";
 import { BusinessPromoSection } from "@/components/business-promo-section";
 import { ShowcaseSection, useShowcaseItems } from "@/components/showcase-section";
 import { LeadMagnetSection, PainSection } from "@/components/landing-growth";
@@ -211,7 +210,6 @@ function Landing() {
       <BusinessPromoSection />
 
       {/* Upcoming tools (clearly marked Coming soon) */}
-      <ComingSoonToolsSection />
 
       {/* Product walkthroughs (not testimonials) */}
       <ProductWalkthroughsSection />

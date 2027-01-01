@@ -1,12 +1,12 @@
 // Ad Creatives — ready-to-run social ads with exact, editable text.
 // AI writes the copy and makes the picture (optionally with the seller's real
 // product photos); the text is drawn on top in the browser, never by the image AI.
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, ImagePlus, Loader2, Megaphone, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
-import { useCreditGuard } from "@/lib/use-credit-guard";
 import { writeAdCopyFn, type AdCopy } from "@/lib/ad-creative.functions";
 import { fetchGeneratedImage } from "@/lib/image-stream";
 import { shrinkForVision } from "@/lib/image-shrink";
@@ -38,9 +38,6 @@ const EMPTY: AdSpec = {
   tags: ["Feature one", "Feature two", "Feature three", "Feature four"], cta: "Order Now", footer: "", badge: "",
 };
 
-function newKey() {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now() + Math.random());
-}
 
 function readFile(f: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,8 +49,8 @@ function readFile(f: File): Promise<string> {
 }
 
 function AdCreativesPage() {
+  const qc = useQueryClient();
   const writeCopy = useServerFn(writeAdCopyFn);
-  const { runWithCredits, InsufficientDialog } = useCreditGuard();
 
   // Brief
   const [business, setBusiness] = useState("");
@@ -112,10 +109,9 @@ function AdCreativesPage() {
     if (!copyReady || writing) return;
     setWriting(true);
     try {
-      const copy = await runWithCredits(
-        { action: "ad_copy", amount: 1, description: `Ad copy — ${business}`.slice(0, 200), inputHash: newKey() },
-        () => writeCopy({ data: { business, product, offer, audience, language, contact } }) as Promise<AdCopy>,
-      );
+      const copy = (await writeCopy({
+        data: { business, product, offer, audience, language, contact },
+      })) as AdCopy; // charged on the server
       setSpec((s) => ({
         ...s,
         brandName: s.brandName || business,
@@ -124,9 +120,10 @@ function AdCreativesPage() {
         footer: copy.footer || contact, badge: copy.badge,
       }));
       if (copy.imagePrompt) setImagePrompt(copy.imagePrompt);
+      void qc.invalidateQueries({ queryKey: ["access"] });
       toast.success("Ad text written — edit anything you like");
     } catch (e) {
-      if ((e as { code?: string })?.code !== "insufficient_credits") console.error("[ad-creatives] copy failed", e);
+      if ((e as { code?: string })?.code !== "insufficient_credits") toast.error(e instanceof Error ? e.message : "Couldn't write the ad text");
     } finally {
       setWriting(false);
     }
@@ -199,7 +196,6 @@ function AdCreativesPage() {
 
   return (
     <div className="max-w-6xl space-y-6">
-      {InsufficientDialog}
       <div className="space-y-2">
         <h1 className="text-3xl md:text-4xl font-bold flex items-center gap-2"><Megaphone className="w-7 h-7" /> Ad <span className="gradient-text">Creatives</span></h1>
         <p className="text-muted-foreground max-w-2xl text-sm">

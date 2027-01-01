@@ -89,6 +89,7 @@ export const saveAgentSettings = createServerFn({ method: "POST" })
     if (data.botToken) {
       if (!/^\d+:[\w-]{30,}$/.test(data.botToken)) throw new Error("That doesn't look like a bot token from @BotFather (it looks like 123456:ABC…).");
       const { encryptSecret, randomToken } = await import("@/lib/oauth-crypto.server");
+      const { hashWebhookSecret } = await import("@/lib/agents/webhook-secret");
       const { registerWebhook } = await import("@/lib/agents/support.server");
       const secret = randomToken(24).replace(/[^A-Za-z0-9_-]/g, "");
       const reg = await registerWebhook(data.botToken, secret);
@@ -96,7 +97,7 @@ export const saveAgentSettings = createServerFn({ method: "POST" })
       const enc = await encryptSecret(data.botToken);
       Object.assign(patch, {
         telegram_bot_token_cipher: enc.cipher, telegram_bot_token_iv: enc.iv,
-        telegram_bot_username: reg.username, telegram_webhook_secret: secret, telegram_enabled: true,
+        telegram_bot_username: reg.username, telegram_webhook_secret: await hashWebhookSecret(secret), telegram_enabled: true,
       });
     }
     if (data.telegramEnabled !== undefined) patch.telegram_enabled = data.telegramEnabled;

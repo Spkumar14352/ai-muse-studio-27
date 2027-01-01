@@ -167,10 +167,8 @@ function PromoVideosPage() {
   // or terminal failure so the next click starts a fresh operation. Retries
   // of the same in-flight request reuse the same key → server dedupes via
   // credit_ledger.idempotency_key and never double-charges / double-creates.
-  const planKeyRef = useRef<string | null>(null);
   const renderKeyRef = useRef<string | null>(null);
   const voiceClips = useRef<Map<string, AudioBuffer>>(new Map());
-  const sceneKeyRefs = useRef<Map<number, string>>(new Map());
   const newKey = () =>
     (typeof crypto !== "undefined" && "randomUUID" in crypto)
       ? crypto.randomUUID()
@@ -244,19 +242,10 @@ function PromoVideosPage() {
   const runPlanning = async () => {
     if (!detailsReady || planning) return;
     setPlanning(true);
-    if (!planKeyRef.current) planKeyRef.current = newKey();
     try {
-      const plan = await runWithCredits(
-        {
-          action: "promo_plan",
-          amount: 2,
-          description: `Promo plan — ${draft.brief.productName}`.slice(0, 200),
-          inputHash: planKeyRef.current,
-        },
-        () => planFn({ data: draft.brief }) as Promise<PromoPlan>,
-      );
+      const plan = (await planFn({ data: draft.brief })) as PromoPlan; // charged on the server
+      void queryClient.invalidateQueries({ queryKey: ["access"] });
       setDraft((d) => ({ ...d, plan, step: 2, sceneImages: new Array(plan.scenes.length).fill(null) }));
-      planKeyRef.current = null; // success → new operation gets a fresh key
       toast.success("AI plan ready — review or edit before generating");
     } catch (e) {
       const code = (e as { code?: string })?.code;
@@ -264,7 +253,6 @@ function PromoVideosPage() {
         // Modal already surfaced by useCreditGuard; keep key for retry.
       } else {
         console.error("[promo-video] planning failed", e);
-        planKeyRef.current = null; // terminal failure → next click is a new op
         toast.error(GENERIC_ERR);
       }
     } finally {
@@ -285,20 +273,12 @@ function PromoVideosPage() {
   const regenerateScene = async (i: number, instruction?: string) => {
     if (!draft.plan || regeneratingIdx !== null) return;
     setRegeneratingIdx(i);
-    if (!sceneKeyRefs.current.get(i)) sceneKeyRefs.current.set(i, newKey());
-    const key = sceneKeyRefs.current.get(i)!;
     try {
-      const next = await runWithCredits(
-        {
-          action: "promo_scene_regen",
-          amount: 1,
-          description: `Rewrite scene ${i + 1}`,
-          inputHash: key,
-        },
-        () => regenSceneFn({ data: { brief: draft.brief, scene: draft.plan!.scenes[i], instruction } }) as Promise<PromoScene>,
-      );
+      const next = (await regenSceneFn({
+        data: { brief: draft.brief, scene: draft.plan.scenes[i], instruction },
+      })) as PromoScene; // charged on the server
+      void queryClient.invalidateQueries({ queryKey: ["access"] });
       updateScene(i, next);
-      sceneKeyRefs.current.delete(i);
       toast.success(`Scene ${i + 1} rewritten`);
     } catch (e) {
       const code = (e as { code?: string })?.code;
@@ -306,7 +286,6 @@ function PromoVideosPage() {
         // keep key for retry after top-up
       } else {
         console.error("[promo-video] scene regen failed", e);
-        sceneKeyRefs.current.delete(i);
         toast.error(GENERIC_ERR);
       }
     } finally {
@@ -413,6 +392,7 @@ function PromoVideosPage() {
 
     const result = await renderVideo({
       title: plan.title,
+      square: ratio === "1:1",
       sceneAudio,
       ...(hasVoice ? { targetDurationSec: plan.scenes.reduce((a, s) => a + s.duration_sec, 0) } : {}),
       mixAssets: music ? [{ track: "music", sceneIds: [], offset: 0, buffer: music }] : [],

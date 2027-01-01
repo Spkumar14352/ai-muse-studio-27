@@ -40,7 +40,9 @@ export async function promoVoiceClips(
 ): Promise<(AudioBuffer | null)[]> {
   if (o.voice === "none") return lines.map(() => null);
   if (!findLanguage(o.language)?.voice)
-    throw new Error(`There is no AI voice for ${o.language} yet. Choose "No voiceover" and try again.`);
+    throw new Error(
+      `There is no AI voice for ${o.language} yet. Choose "No voiceover" and try again.`,
+    );
   const name = VOICE_NAME[o.voice];
   const decoder = new OfflineAudioContext(1, 1, 48000);
   const out: (AudioBuffer | null)[] = [];

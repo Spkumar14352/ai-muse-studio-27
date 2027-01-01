@@ -73,3 +73,11 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Business Promo now uses the voice and music people choose; before, every promo was silent. `src/lib/promo-audio.ts` makes one clip per scene through `/api/tts` at its existing price (1 credit per 100 characters, 2x for some Indian languages). Voice is made before images, and finished clips are reused on a retry, so nothing is paid twice.
 - Music is made in the browser (`product-reel/sound.ts`, same file as the Photo reel branch): 0 credits. The estimate shows voice credits.
 - No price, plan or database change. Evidence: typecheck, tests, build, and real Chrome renders with sound measured. Pending: a signed-in run with the real voice provider, iPhone check, SPK approval.
+
+## App cleanup, free video and server guards (2027-01-01, branch fix/app-cleanup, on top of promo voice)
+- Thumbnail planning now needs sign-in. Thumbnail helpers and line shortening check the plan and are capped at 40 an hour. Promo plan, scene rewrite, ad copy and SEO charge on the server: same credits as before.
+- Plans without videos get one video with a watermark. `/videos` and `/projects` are open to everyone; starting a second video is refused on the server. The free video is a 0-credit `free_video` ledger row, so no migration.
+- Hidden: Series, AI Tools, Auto DM. AI Studio opens from Projects; SEO and Repurpose from Captions. Post Creator no longer runs on a schedule. 16 unused files removed.
+- New AI images go to storage with a small preview in the project row. Square promos are drawn square. Telegram webhook secret is stored as a hash after the next message.
+- Landing: free-video note, watermark and publishing answers corrected, coming-soon tools section removed.
+- No price, plan-limit, migration or data change.

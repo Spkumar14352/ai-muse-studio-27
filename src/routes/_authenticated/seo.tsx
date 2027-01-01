@@ -1,11 +1,11 @@
+import { SectionLinks, TEXT_TOOLS } from "@/components/section-links";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Sparkles, RefreshCw } from "lucide-react";
 import { CreatorFlowSelect } from "@/components/ui/creator-flow-select";
-import { useCreditGuard } from "@/lib/use-credit-guard";
 import { generateSeoPackageFn, regenerateSeoSectionFn, SEO_CONTENT_TYPES, type SeoContentType } from "@/lib/seo-package.functions";
 
 export const Route = createFileRoute("/_authenticated/seo")({ component: SeoPage });
@@ -18,7 +18,8 @@ const TYPE_LABELS: Record<SeoContentType, string> = {
 };
 
 function SeoPage() {
-  const { runWithCredits, InsufficientDialog } = useCreditGuard();
+  const qc = useQueryClient();
+  const refreshCredits = () => void qc.invalidateQueries({ queryKey: ["access"] });
   const [contentType, setContentType] = useState<SeoContentType>("blog");
   const [topic, setTopic] = useState("");
   const [primary, setPrimary] = useState("");
@@ -34,18 +35,16 @@ function SeoPage() {
 
   const genM = useMutation({
     mutationFn: async () => {
-      return await runWithCredits(
-        { action: "generic", amount: 5, description: `SEO package · ${contentType}`, inputHash: idem.current },
-        () => gen({ data: {
+      return await gen({ data: {
           contentType, topic, primaryKeyword: primary, audience, tone, length,
           idempotencyKey: idem.current, projectId: projectId ?? null,
           brand: "", region: "", language: "English", secondaryKeywords: "", cta: "",
-        } }),
-      );
+        } });
     },
     onSuccess: (r) => {
       const res = r as { projectId: string | null; package: Record<string, unknown> };
       setPkg(res.package); setProjectId(res.projectId);
+      refreshCredits();
       toast.success("SEO package ready");
       idem.current = crypto.randomUUID();
     },
@@ -56,14 +55,12 @@ function SeoPage() {
     mutationFn: async (sectionKey: string) => {
       if (!projectId) throw new Error("No project");
       const key = `${idem.current}:${sectionKey}:${Date.now()}`;
-      return await runWithCredits(
-        { action: "generic", amount: 1, description: `Regenerate ${sectionKey}`, inputHash: key, projectId },
-        () => regen({ data: { projectId, sectionKey, instruction: "regenerate", idempotencyKey: key } }),
-      );
+      return await regen({ data: { projectId, sectionKey, instruction: "regenerate", idempotencyKey: key } });
     },
     onSuccess: (r) => {
       const res = r as { sectionKey: string; value: unknown };
       setPkg((p) => (p ? { ...p, [res.sectionKey]: res.value } : p));
+      refreshCredits();
       toast.success("Section updated");
     },
     onError: (e: unknown) => { const err = e as { code?: string; message?: string }; if (err?.code !== "insufficient_credits") toast.error(err?.message || "Failed"); },
@@ -74,6 +71,7 @@ function SeoPage() {
 
   return (
     <div className="max-w-6xl space-y-6">
+      <SectionLinks items={TEXT_TOOLS} />
       <header>
         <h1 className="text-3xl md:text-4xl font-bold">SEO <span className="gradient-text">Content Package</span></h1>
         <p className="mt-1 text-muted-foreground">
@@ -166,7 +164,6 @@ function SeoPage() {
         </section>
       )}
 
-      {InsufficientDialog}
     </div>
   );
 }

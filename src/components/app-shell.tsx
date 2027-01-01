@@ -51,6 +51,10 @@ const CONTENT_TYPE_TO_NAV: Record<string, string> = {
 // (e.g. /create/carousel would otherwise light up "AI Studio" via the /create prefix).
 const ROUTE_NAV_ALIASES: Array<[prefix: string, nav: string]> = [
   ["/create/carousel", "/carousels"],
+  // Opened from tabs inside these pages.
+  ["/create", "/videos"],
+  ["/seo", "/captions"],
+  ["/repurpose", "/captions"],
 ];
 
 
@@ -82,7 +86,6 @@ const SECTIONS: readonly NavSection[] = [
       { to: "/videos", label: "Projects", icon: FolderKanban, moduleId: "videos" },
       { to: "/series", label: "Series Autopilot", icon: Repeat, soon: true },
       { to: "/tools", label: "AI Tools", icon: Wand2, soon: true },
-      { to: "/create", label: "AI Studio", icon: Bot },
       { to: "/model-studio", label: "Model Studio", icon: Clapperboard },
       { to: "/promo-videos", label: "Business Promo", icon: Megaphone, moduleId: "promo_videos" },
       { to: "/ad-creatives", label: "Ad Creatives", icon: Target },
@@ -90,9 +93,7 @@ const SECTIONS: readonly NavSection[] = [
       { to: "/images", label: "Images", icon: ImageIcon, moduleId: "images" },
       { to: "/thumbnails", label: "Thumbnails", icon: Sparkles, moduleId: "thumbnails" },
       { to: "/captions", label: "Captions", icon: Type, moduleId: "captions" },
-      { to: "/seo", label: "SEO Package", icon: Type },
       { to: "/linkedin-posts", label: "LinkedIn Posts", icon: Linkedin, moduleId: "linkedin" },
-      { to: "/repurpose", label: "Repurpose", icon: Split },
       { to: "/templates", label: "Templates", icon: Sparkles },
       { to: "/marketplace", label: "Marketplace", icon: Store },
     ],

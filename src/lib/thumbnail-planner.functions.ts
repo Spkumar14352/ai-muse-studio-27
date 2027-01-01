@@ -6,6 +6,7 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { freeHelperMiddleware } from "@/lib/credits-guard.server";
 import { gatewayChatJson } from "@/lib/ai-gateway.server";
 import type {
   ThumbnailBrief,
@@ -69,6 +70,7 @@ function briefContext(brief: ThumbnailBrief): string {
  * prompt using the single universal template driven by the selected format.
  */
 export const planThumbnailBrief = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, freeHelperMiddleware("thumbnails", "thumb_plan")])
   .inputValidator((data: { brief: ThumbnailBrief }) => data)
   .handler(async ({ data }): Promise<PlannedBrief> => {
     const ctx = briefContext(data.brief);
@@ -185,7 +187,7 @@ async function aiErrorMessage(res: Response, label: string): Promise<string> {
 
 /** Score a rendered thumbnail across CTR heuristics. */
 export const analyzeThumbnailQuality = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, freeHelperMiddleware("thumbnails", "thumb_check")])
   .inputValidator((data: { imageDataUrl: string; title: string; text: string }) => data)
   .handler(async ({ data }): Promise<ThumbnailQualityReport> => {
     const key = aiKey();
@@ -237,7 +239,7 @@ export const analyzeThumbnailQuality = createServerFn({ method: "POST" })
 
 /** Analyze an uploaded thumbnail image and return a ready-to-render brief. */
 export const reverseEngineerThumbnail = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, freeHelperMiddleware("thumbnails", "thumb_reverse")])
   .inputValidator((data: { imageDataUrl: string }) => data)
   .handler(async ({ data }): Promise<ReverseEngineered> => {
     const key = aiKey();
