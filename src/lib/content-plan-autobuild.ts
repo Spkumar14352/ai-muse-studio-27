@@ -241,10 +241,15 @@ async function runOne(job: Job) {
 
     // Also keep reels in the Video Studio library. Skipped for long videos —
     // they can fill the browser's storage.
+    if (long && result.render.cloud_path) {
+      // The draft has its own copy, so this one isn't needed.
+      await supabase.storage.from("renders").remove([result.render.cloud_path]);
+    }
     if (!long) {
       try {
         const { saveGeneratedVideo } = await import("@/lib/videoLocalStore");
         await saveGeneratedVideo({
+          cloud_path: result.render.cloud_path,
           title: brief.title,
           niche: "Content plan",
           topic: brief.title,

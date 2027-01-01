@@ -227,6 +227,10 @@ export async function deleteJob(id: string): Promise<void> {
       if (s.blobKey) await deleteBlob(s.blobKey).catch(() => {});
     }
   }
+  // The clips were also backed up to the account; remove those too.
+  await import("@/lib/cloud-sync")
+    .then((m) => m.deleteCloudBlobs(`shot:${uid}:${id}:`))
+    .catch((e) => console.warn("[video-jobs] cloud clips not removed", e));
   localStorage.removeItem(jobKey(uid, id));
   // Drop any locally-saved blueprint tied to this job.
   try { localStorage.removeItem(`cv:videojob-blueprint:${id}`); } catch { /* noop */ }

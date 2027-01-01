@@ -138,6 +138,35 @@ export function blobStoragePath(userId: string, rawKey: string) {
   return `${userId}/blobs/${rawKey.replace(/[^\w.-]+/g, "_")}`;
 }
 
+/**
+ * Delete the account copies of files whose key starts with `prefix`. Files the
+ * Media Library lists are kept. Works from any device, unlike the local store.
+ */
+export async function deleteCloudBlobs(prefix: string): Promise<void> {
+  const { data: auth } = await supabase.auth.getUser();
+  const u = auth.user?.id;
+  if (!u) return;
+  const folder = `${u}/blobs`;
+  const start = blobStoragePath(u, prefix).slice(folder.length + 1);
+  // Needs a specific id, so a short prefix can never match a whole category.
+  if (!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(start)) return;
+  const bucket = supabase.storage.from("library");
+  const { data: files, error } = await bucket.list(folder, { search: start, limit: 1000 });
+  if (error) throw error;
+  const paths = (files ?? []).filter((f) => f.name.startsWith(start)).map((f) => `${folder}/${f.name}`);
+  if (!paths.length) return;
+  const { data: kept, error: keptErr } = await supabase
+    .from("asset_library").select("storage_path").eq("user_id", u).in("storage_path", paths);
+  if (keptErr) throw keptErr;
+  const keep = new Set((kept ?? []).map((r) => r.storage_path));
+  const gone = paths.filter((p) => !keep.has(p));
+  if (gone.length) await bucket.remove(gone);
+}
+
+export function markBlobSynced(userId: string, rawKey: string) {
+  markSynced(userId, rawKey);
+}
+
 function syncedSet(userId: string): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(BLOB_SYNC_KEY(userId)) ?? "[]") as string[]); }
   catch { return new Set(); }

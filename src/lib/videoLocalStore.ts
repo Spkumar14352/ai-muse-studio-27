@@ -4,6 +4,7 @@
 // blob-store.ts. Mirrors the pattern used by `local-store.ts` for carousels.
 
 import { supabase } from "@/integrations/supabase/client";
+import { keepRenderFn } from "@/lib/storage-cleanup.functions";
 import { putBlob, getBlob, deleteBlob, makeBlobKey, putDataURL } from "@/lib/blob-store";
 
 export type LocalVideo = {
@@ -35,6 +36,8 @@ export type SaveVideoInput = Omit<
   "id" | "created_at" | "video_blob_key" | "thumbnail_blob_key"
 > & {
   video_blob: Blob;
+  /** The same MP4 in the "renders" bucket; it becomes the account copy. */
+  cloud_path?: string;
   /** Data URL, blob URL, or blob for the thumbnail image. */
   thumbnail?: Blob | string | null;
 };
@@ -88,16 +91,50 @@ async function toBlob(src: Blob | string): Promise<Blob> {
   return await res.blob();
 }
 
-export async function saveGeneratedVideo(input: SaveVideoInput): Promise<LocalVideo> {
+/** Puts the finished video in the account. False means it is only on this device. */
+async function backUpVideo(
+  uid: string,
+  id: string,
+  rawKey: string,
+  input: SaveVideoInput,
+): Promise<boolean> {
+  const cloud = await import("@/lib/cloud-sync");
+  let ok = false;
+  if (input.cloud_path) {
+    // The server already holds this MP4: move it instead of uploading it again.
+    try {
+      await keepRenderFn({ data: { path: input.cloud_path, videoId: id } });
+      cloud.markBlobSynced(uid, rawKey);
+      ok = true;
+    } catch (e) {
+      console.warn("[videos] keeping the server copy failed, uploading instead", e);
+    }
+  }
+  for (let attempt = 0; !ok && attempt < 2; attempt++)
+    ok = (await cloud.uploadBlob(rawKey, input.video_blob).catch(() => null)) !== null;
+  if (ok)
+    await cloud
+      .recordLibraryAsset({
+        rawKey,
+        blob: input.video_blob,
+        kind: "video",
+        title: input.title || "AI video",
+        tags: ["video"],
+      })
+      .catch((e) => console.warn("[videos] Media Library entry not added", e));
+  return ok;
+}
+
+export async function saveGeneratedVideo(
+  input: SaveVideoInput,
+): Promise<LocalVideo & { backedUp: boolean }> {
   const uid = await currentUserId();
   if (!uid) throw new Error("Not signed in");
 
   const id = crypto.randomUUID();
   const videoKey = `video:${uid}:${id}`;
-  await putBlob(videoKey, input.video_blob);
-  void import("@/lib/cloud-sync").then(({ recordLibraryAsset }) => recordLibraryAsset({
-    rawKey: videoKey, blob: input.video_blob, kind: "video", title: input.title || "AI video", tags: ["video"],
-  })).catch(() => {});
+  await putBlob(videoKey, input.video_blob, { localOnly: true });
+  const backedUp = await backUpVideo(uid, id, videoKey, input);
 
   let thumbKey: string | null = null;
   if (input.thumbnail) {
@@ -138,7 +175,7 @@ export async function saveGeneratedVideo(input: SaveVideoInput): Promise<LocalVi
   const idx = readJson<string[]>(indexKey(uid), []);
   writeJson(indexKey(uid), [id, ...idx.filter((x) => x !== id)]);
 
-  return record;
+  return { ...record, backedUp };
 }
 
 export async function getGeneratedVideos(): Promise<LocalVideo[]> {
@@ -178,6 +215,12 @@ export async function deleteGeneratedVideo(id: string): Promise<void> {
   if (rec) {
     await deleteBlob(rec.video_blob_key).catch(() => {});
     if (rec.thumbnail_blob_key) await deleteBlob(rec.thumbnail_blob_key).catch(() => {});
+    // The video itself stays if the Media Library lists it.
+    const { deleteCloudBlobs } = await import("@/lib/cloud-sync");
+    for (const kind of ["video", "video-thumb"])
+      await deleteCloudBlobs(`${kind}:${uid}:${id}`).catch((e) =>
+        console.warn("[videos] account copy not removed", e),
+      );
   }
   localStorage.removeItem(metaKey(uid, id));
   const idx = readJson<string[]>(indexKey(uid), []);

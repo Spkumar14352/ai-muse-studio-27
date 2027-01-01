@@ -585,7 +585,8 @@ function VideosPage() {
         if (!videoBlob || videoBlob.size === 0) throw new Error("Rendered video blob is empty");
         const nicheLabel = NICHES.find((n) => n.id === gen.niche)?.label ?? gen.niche;
         const styleLabel = STYLE_CARDS.find((s) => s.id === gen.brief.style)?.label ?? gen.brief.style;
-        await saveGeneratedVideo({
+        const saved = await saveGeneratedVideo({
+          cloud_path: r.render.cloud_path,
           title: gen.brief.title,
           niche: nicheLabel,
           topic: gen.topic || gen.brief.title,
@@ -606,6 +607,8 @@ function VideosPage() {
           video_blob: videoBlob,
           thumbnail: r.thumbnail.url,
         });
+        if (!saved.backedUp)
+          toast.warning("This video is only on this device. Download it so you don't lose it.");
         await refreshLibrary();
       } catch (saveErr) {
         console.warn("Local video save failed:", saveErr);

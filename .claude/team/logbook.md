@@ -82,3 +82,9 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Landing: free-video note, watermark and publishing answers corrected, coming-soon tools section removed.
 - No price, plan-limit, migration or data change.
 - Code review: 6 findings, all fixed (music allowed in the free video, WebM exports count as the free video, server renders need a video plan, library can't delete a picture Images uses, white behind transparent previews, clear message when voice runs out of credits). Evidence: typecheck, 181 tests, build, watermark and square checked in Chrome. Pending: signed-in run as a free user, SPK approval.
+
+## Storage cleanup and two storage bugs (2027-01-01, branch feature/storage-cleanup)
+- New admin page `/admin/storage`: lists files nothing uses (clips of deleted videos, home page duplicates, WebM recordings replaced by an MP4) in the admin's own folder and the home page bucket. Deletes only what is confirmed, after a fresh scan. Other users' files are never read.
+- Bug: deleting a video project left its clips in account storage. Now they go too, except files the Media Library lists. Deleting a project also removes its video file unless a scheduled post uses it.
+- Bug: finished videos could stay only on one device (background upload failed silently). The server's MP4 is now moved into place as the account copy, with an upload as backup and a warning if both fail. This also ends the duplicate copy of each video. The admin page can link older videos back.
+- No migration, price, plan or credit change. Nothing was deleted from production while building this.

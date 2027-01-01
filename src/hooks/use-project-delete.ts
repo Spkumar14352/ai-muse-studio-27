@@ -15,6 +15,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { confirmDialog } from "@/components/confirm-dialog";
 
+/** Delete a project's video file, unless a scheduled post still needs it. */
+async function removeRender(path: string) {
+  const { data: posts, error } = await supabase.from("scheduled_posts").select("media_urls");
+  if (error || JSON.stringify(posts ?? []).includes(path.slice(path.lastIndexOf("/") + 1))) return;
+  const { error: rmErr } = await supabase.storage.from("renders").remove([path]);
+  if (rmErr) console.warn("[useProjectDelete] video file not removed", rmErr.message);
+}
+
 const UNDO_MS = 6000;
 
 // Every list/counter that could contain (or count) the deleted project.
@@ -113,6 +121,8 @@ export function useProjectDelete() {
 
       const timer = setTimeout(async () => {
         if (undone) return;
+        const { data: row } = await supabase
+          .from("projects").select("render_path:metadata->>render_path").eq("id", project.id).maybeSingle();
         const { error } = await supabase.from("projects").delete().eq("id", project.id);
         toast.dismiss(toastId);
         if (error) {
@@ -120,6 +130,7 @@ export function useProjectDelete() {
           toast.error("Couldn't delete project", { description: error.message });
           return;
         }
+        if (row?.render_path) await removeRender(row.render_path);
         try {
           await project.onCommit?.();
         } catch (e) {

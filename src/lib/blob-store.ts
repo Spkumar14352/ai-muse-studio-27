@@ -47,9 +47,14 @@ function rawKey(k: string): string {
   return k.startsWith(KEY_PREFIX) ? k.slice(KEY_PREFIX.length) : k;
 }
 
-export async function putBlob(key: string, blob: Blob): Promise<string> {
+export async function putBlob(
+  key: string,
+  blob: Blob,
+  opts?: { localOnly?: boolean },
+): Promise<string> {
   const raw = rawKey(key);
   await tx("readwrite", (s) => s.put(blob, raw));
+  if (opts?.localOnly) return makeBlobKey(raw); // the caller stores the account copy
   // Mirror to the user's account in the background so it survives a new
   // device or a cleared browser.
   void import("@/lib/cloud-sync").then((m) => m.uploadBlob(raw, blob)).catch(() => {});

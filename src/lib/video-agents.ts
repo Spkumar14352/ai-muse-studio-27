@@ -374,6 +374,8 @@ export type RenderResult = {
   duration_sec: number;
   size_bytes: number;
   aspect_ratio: AspectRatio;
+  /** The MP4 already in account storage ("renders" bucket), when the server made one. */
+  cloud_path?: string;
 };
 
 export type ThumbnailVariant = {
@@ -2877,13 +2879,14 @@ async function runRenderPhaseInner(
   ) {
     const shape = brief.aspectRatio === "16:9" ? "landscape" : brief.aspectRatio === "1:1" ? "square" : "vertical";
     const mp4 = await convertBlobToMp4(render.blob, shape, opts.exportSettings).catch(() => null);
-    if (mp4 && mp4.size > 0) {
+    if (mp4 && mp4.blob.size > 0) {
       try { URL.revokeObjectURL(render.video_url); } catch { /* ignore */ }
-      render.blob = mp4;
-      render.video_url = URL.createObjectURL(mp4);
+      render.blob = mp4.blob;
+      render.cloud_path = mp4.path;
+      render.video_url = URL.createObjectURL(mp4.blob);
       render.mime = "video/mp4";
       render.extension = "mp4";
-      render.size_bytes = mp4.size;
+      render.size_bytes = mp4.blob.size;
     } else {
       if (opts.exportSettings)
         throw new Error(

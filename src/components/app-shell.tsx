@@ -147,6 +147,7 @@ const SECTIONS: readonly NavSection[] = [
       { to: "/admin/offers", label: "Offers & Codes", icon: Tag },
       { to: "/admin/agents", label: "Agent HQ", icon: Bot },
       { to: "/admin/landing", label: "Landing Media", icon: ImageIcon },
+      { to: "/admin/storage", label: "Storage Cleanup", icon: Library },
       { to: "/admin/currency", label: "Currency", icon: Wallet },
       { to: "/admin/webhooks", label: "Webhooks", icon: Zap },
     ],

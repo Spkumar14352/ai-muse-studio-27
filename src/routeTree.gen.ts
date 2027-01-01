@@ -68,6 +68,7 @@ import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminPlanAccessRouteImport } from './routes/_authenticated/admin.plan-access'
 import { Route as AuthenticatedAdminPromoStudioRouteImport } from './routes/_authenticated/admin.promo-studio'
 import { Route as AuthenticatedAdminReadinessRouteImport } from './routes/_authenticated/admin.readiness'
+import { Route as AuthenticatedAdminStorageRouteImport } from './routes/_authenticated/admin.storage'
 import { Route as AuthenticatedAdminTemplatesRouteImport } from './routes/_authenticated/admin.templates'
 import { Route as AuthenticatedAdminWebhooksRouteImport } from './routes/_authenticated/admin.webhooks'
 import { Route as AuthenticatedCreateCarouselRouteImport } from './routes/_authenticated/create_.carousel'
@@ -398,6 +399,12 @@ const AuthenticatedAdminReadinessRoute =
     path: '/readiness',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminStorageRoute =
+  AuthenticatedAdminStorageRouteImport.update({
+    id: '/storage',
+    path: '/storage',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminTemplatesRoute =
   AuthenticatedAdminTemplatesRouteImport.update({
     id: '/templates',
@@ -565,6 +572,7 @@ export interface FileRoutesByFullPath {
   '/admin/plan-access': typeof AuthenticatedAdminPlanAccessRoute
   '/admin/promo-studio': typeof AuthenticatedAdminPromoStudioRoute
   '/admin/readiness': typeof AuthenticatedAdminReadinessRoute
+  '/admin/storage': typeof AuthenticatedAdminStorageRoute
   '/admin/templates': typeof AuthenticatedAdminTemplatesRoute
   '/admin/webhooks': typeof AuthenticatedAdminWebhooksRoute
   '/create/carousel': typeof AuthenticatedCreateCarouselRoute
@@ -642,6 +650,7 @@ export interface FileRoutesByTo {
   '/admin/plan-access': typeof AuthenticatedAdminPlanAccessRoute
   '/admin/promo-studio': typeof AuthenticatedAdminPromoStudioRoute
   '/admin/readiness': typeof AuthenticatedAdminReadinessRoute
+  '/admin/storage': typeof AuthenticatedAdminStorageRoute
   '/admin/templates': typeof AuthenticatedAdminTemplatesRoute
   '/admin/webhooks': typeof AuthenticatedAdminWebhooksRoute
   '/create/carousel': typeof AuthenticatedCreateCarouselRoute
@@ -723,6 +732,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/plan-access': typeof AuthenticatedAdminPlanAccessRoute
   '/_authenticated/admin/promo-studio': typeof AuthenticatedAdminPromoStudioRoute
   '/_authenticated/admin/readiness': typeof AuthenticatedAdminReadinessRoute
+  '/_authenticated/admin/storage': typeof AuthenticatedAdminStorageRoute
   '/_authenticated/admin/templates': typeof AuthenticatedAdminTemplatesRoute
   '/_authenticated/admin/webhooks': typeof AuthenticatedAdminWebhooksRoute
   '/_authenticated/create_/carousel': typeof AuthenticatedCreateCarouselRoute
@@ -804,6 +814,7 @@ export interface FileRouteTypes {
     | '/admin/plan-access'
     | '/admin/promo-studio'
     | '/admin/readiness'
+    | '/admin/storage'
     | '/admin/templates'
     | '/admin/webhooks'
     | '/create/carousel'
@@ -881,6 +892,7 @@ export interface FileRouteTypes {
     | '/admin/plan-access'
     | '/admin/promo-studio'
     | '/admin/readiness'
+    | '/admin/storage'
     | '/admin/templates'
     | '/admin/webhooks'
     | '/create/carousel'
@@ -961,6 +973,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/plan-access'
     | '/_authenticated/admin/promo-studio'
     | '/_authenticated/admin/readiness'
+    | '/_authenticated/admin/storage'
     | '/_authenticated/admin/templates'
     | '/_authenticated/admin/webhooks'
     | '/_authenticated/create_/carousel'
@@ -1429,6 +1442,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminReadinessRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/storage': {
+      id: '/_authenticated/admin/storage'
+      path: '/storage'
+      fullPath: '/admin/storage'
+      preLoaderRoute: typeof AuthenticatedAdminStorageRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/templates': {
       id: '/_authenticated/admin/templates'
       path: '/templates'
@@ -1576,6 +1596,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminPlanAccessRoute: typeof AuthenticatedAdminPlanAccessRoute
   AuthenticatedAdminPromoStudioRoute: typeof AuthenticatedAdminPromoStudioRoute
   AuthenticatedAdminReadinessRoute: typeof AuthenticatedAdminReadinessRoute
+  AuthenticatedAdminStorageRoute: typeof AuthenticatedAdminStorageRoute
   AuthenticatedAdminTemplatesRoute: typeof AuthenticatedAdminTemplatesRoute
   AuthenticatedAdminWebhooksRoute: typeof AuthenticatedAdminWebhooksRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
@@ -1592,6 +1613,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminPlanAccessRoute: AuthenticatedAdminPlanAccessRoute,
   AuthenticatedAdminPromoStudioRoute: AuthenticatedAdminPromoStudioRoute,
   AuthenticatedAdminReadinessRoute: AuthenticatedAdminReadinessRoute,
+  AuthenticatedAdminStorageRoute: AuthenticatedAdminStorageRoute,
   AuthenticatedAdminTemplatesRoute: AuthenticatedAdminTemplatesRoute,
   AuthenticatedAdminWebhooksRoute: AuthenticatedAdminWebhooksRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,

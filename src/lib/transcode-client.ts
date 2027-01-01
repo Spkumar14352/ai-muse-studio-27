@@ -36,12 +36,12 @@ export async function convertRenderToMp4(
   }
 }
 
-/** Upload a local render, convert it, and return the MP4 as a Blob (for on-device libraries). */
+/** Upload a local render, convert it, and return the MP4 with its storage path. */
 export async function convertBlobToMp4(
   blob: Blob,
   shape: "vertical" | "landscape" | "square",
   settings?: VideoExportSettings,
-): Promise<Blob | null> {
+): Promise<{ blob: Blob; path: string } | null> {
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return null;
   const ext = blob.type.includes("mp4") ? "mp4" : "webm";
@@ -52,5 +52,5 @@ export async function convertBlobToMp4(
   if (!out?.url) return null;
   const r = await fetch(out.url);
   if (!r.ok) return null;
-  return await r.blob();
+  return { blob: await r.blob(), path: out.path };
 }
