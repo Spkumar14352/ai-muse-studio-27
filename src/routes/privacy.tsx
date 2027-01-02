@@ -44,9 +44,14 @@ function PrivacyPage() {
 
       <Section id="google" title="3. Google and YouTube data">
         <p>
-          If you connect a YouTube channel, CreatorFlow requests the <code>youtube.upload</code> and <code>youtube.readonly</code> permissions.
+          If you connect a YouTube channel to publish, CreatorFlow requests the <code>youtube.upload</code> and <code>youtube.readonly</code> permissions.
           Together with your basic Google profile (name, email), we use them only to read your channel's name and ID (so you can see which channel is connected) and to upload the videos you choose to publish.
-          We do not read, download or analyse your existing videos, comments, subscribers or analytics.
+          Unless you switch on automatic replies, we do not read your comments. We do not download or analyse your existing videos, subscribers or analytics.
+        </p>
+        <p>
+          <b>Automatic YouTube replies (optional).</b> If you connect a channel in Auto DM, we also request <code>youtube.force-ssl</code>.
+          After you agree and switch replies on, we check new comments on your channel's videos, read your recent video titles so you can pick one, and post the public replies you wrote when a comment matches your rule.
+          We do not store comment text. We keep the comment ID, the commenter's channel ID and display name, and the reply we sent for up to 30 days, then delete them. You can switch this off at any time.
         </p>
         <p>
           CreatorFlow's use and transfer of information received from Google APIs adheres to the{" "}

@@ -1,4 +1,4 @@
-// Cron hook: sends queued Auto DM messages (retries, rate-capped ones, and
+// Cron hook: checks YouTube for new comments and sends queued Auto DM messages (retries, rate-capped ones, and
 // anything the webhook couldn't send right away). Called every minute by
 // pg_cron (job "auto-dm-worker", only when something is queued) with the same
 // x-cron-secret as the publishing worker.
@@ -30,8 +30,13 @@ export const Route = createFileRoute("/api/public/hooks/auto-dm")({
         const { runDueSends, pruneOldEvents } = await import("@/lib/auto-dm.server");
         await pruneOldEvents().catch(() => undefined);
         try {
-          const r = await runDueSends({ deadlineMs: 50_000 });
-          return Response.json({ ok: true, ...r });
+          const { pollYouTubeComments } = await import("@/lib/auto-dm-youtube.server");
+          const youtube = await pollYouTubeComments().catch((e) => {
+            console.error("[auto-dm youtube]", e instanceof Error ? e.message : e);
+            return { channels: 0, queued: 0 };
+          });
+          const r = await runDueSends({ deadlineMs: 35_000 });
+          return Response.json({ ok: true, youtube, ...r });
         } catch (e) {
           return Response.json(
             { ok: false, error: e instanceof Error ? e.message : String(e) },

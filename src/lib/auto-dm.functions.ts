@@ -6,9 +6,14 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- auto-DM tables are not in the generated types yet */
 
+const isLaunched = () => process.env.AUTO_DM_LAUNCHED === "true";
+
+/** Plan check, and admins only until launch. */
 async function gate(userId: string) {
-  const { assertFeature } = await import("./plan-access.server");
+  const { assertFeature, getUserTier } = await import("./plan-access.server");
   await assertFeature(userId, "auto_dm");
+  if (!isLaunched() && !(await getUserTier(userId)).isAdmin)
+    throw new Error("Auto DM isn't available yet.");
 }
 
 async function ownConnection(context: { supabase: any; userId: string }, id: string) {
@@ -19,29 +24,34 @@ async function ownConnection(context: { supabase: any; userId: string }, id: str
     .eq("user_id", context.userId)
     .maybeSingle();
   if (error || !data) throw new Error("Account not found.");
-  if (data.platform !== "instagram" && data.platform !== "facebook")
-    throw new Error("Auto DM supports Instagram and Facebook only.");
+  if (!["instagram", "facebook", "youtube"].includes(data.platform))
+    throw new Error("Auto DM supports Instagram, Facebook and YouTube only.");
   return data as { id: string; platform: string };
 }
 
 /**
- * Is Auto DM live yet, and may this user use it? Live needs the Meta app, the
- * webhook token and AUTO_DM_LAUNCHED=true. The last one is set by hand after
- * Meta App Review, because until then Meta refuses other people's accounts.
+ * Is Auto DM live yet, and which platforms are ready? Live needs
+ * AUTO_DM_LAUNCHED=true plus at least one ready platform: Meta app + webhook
+ * token for Instagram/Facebook, the Google app for YouTube. The flag is set by
+ * hand after App Review / Google verification, because until then Meta and
+ * Google refuse or limit other people's accounts.
  */
 export const getAutoDmStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: cfg } = await supabaseAdmin
+    const { data: cfgs } = await supabaseAdmin
       .from("oauth_provider_configs")
-      .select("client_id, client_secret_encrypted, enabled")
-      .eq("provider", "meta")
-      .maybeSingle();
-    const metaApp = Boolean(cfg?.client_id && cfg?.client_secret_encrypted && cfg?.enabled);
+      .select("provider, client_id, client_secret_encrypted, enabled");
+    const ready = (provider: string) => {
+      const cfg = (cfgs ?? []).find((c) => c.provider === provider);
+      return Boolean(cfg?.client_id && cfg?.client_secret_encrypted && cfg?.enabled);
+    };
+    const metaApp = ready("meta");
+    const googleApp = ready("google");
     const verify = process.env.META_WEBHOOK_VERIFY_TOKEN;
     const webhookToken = Boolean(verify && verify.length >= 16);
-    const launched = process.env.AUTO_DM_LAUNCHED === "true";
+    const launched = isLaunched();
     const { getUserTier } = await import("./plan-access.server");
     const { isAdmin } = await getUserTier(context.userId);
     let allowed = true;
@@ -51,7 +61,13 @@ export const getAutoDmStatus = createServerFn({ method: "GET" })
       allowed = false;
     }
     return {
-      live: metaApp && webhookToken && launched,
+      live: launched && (googleApp || (metaApp && webhookToken)),
+      platforms: {
+        instagram: metaApp && webhookToken,
+        facebook: metaApp && webhookToken,
+        youtube: googleApp,
+      },
+      googleApp,
       metaApp,
       webhookToken,
       launched,
@@ -60,7 +76,7 @@ export const getAutoDmStatus = createServerFn({ method: "GET" })
     };
   });
 
-/** Instagram / Facebook connections with their Auto DM state. */
+/** Instagram / Facebook / YouTube connections with their Auto DM state. */
 export const listDmAccounts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -72,12 +88,12 @@ export const listDmAccounts = createServerFn({ method: "GET" })
         "id, platform, account_label, avatar_url, profile_url, scopes, status, dm_enabled, dm_subscribed_at, last_error",
       )
       .eq("user_id", context.userId)
-      .in("platform", ["instagram", "facebook"])
+      .in("platform", ["instagram", "facebook", "youtube"])
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
     return ((data ?? []) as any[]).map((c) => ({
       id: c.id as string,
-      platform: c.platform as "instagram" | "facebook",
+      platform: c.platform as "instagram" | "facebook" | "youtube",
       label: (c.account_label as string | null) ?? c.platform,
       avatarUrl: c.avatar_url as string | null,
       profileUrl: c.profile_url as string | null,
@@ -91,7 +107,14 @@ export const listDmAccounts = createServerFn({ method: "GET" })
 export const setDmEnabled = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
-    z.object({ connectionId: z.string().uuid(), enabled: z.boolean() }).parse(d),
+    z
+      .object({
+        connectionId: z.string().uuid(),
+        enabled: z.boolean(),
+        /** YouTube policy: the person must agree to automatic public replies first. */
+        consent: z.boolean().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     if (data.enabled) await gate(context.userId);
@@ -104,16 +127,23 @@ export const setDmEnabled = createServerFn({ method: "POST" })
         "This account needs messaging permission. Use “Reconnect for Auto DM” first.",
       );
     }
-    try {
-      await setPageSubscription(conn, data.enabled);
-    } catch (e) {
-      if (data.enabled)
-        throw new Error(
-          `Meta refused the webhook subscription: ${e instanceof Error ? e.message : e}`,
-        );
-    }
+    if (conn.platform === "youtube") {
+      if (data.enabled) {
+        if (!data.consent) throw new Error("Agree to automatic YouTube replies first.");
+        const { assertOwnChannel } = await import("./auto-dm-youtube.server");
+        await assertOwnChannel(conn);
+      }
+    } else
+      try {
+        await setPageSubscription(conn, data.enabled);
+      } catch (e) {
+        if (data.enabled)
+          throw new Error(
+            `Meta refused the webhook subscription: ${e instanceof Error ? e.message : e}`,
+          );
+      }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await (supabaseAdmin as any)
+    const { error } = await (supabaseAdmin as any)
       .from("platform_connections")
       .update({
         dm_enabled: data.enabled,
@@ -122,6 +152,7 @@ export const setDmEnabled = createServerFn({ method: "POST" })
       })
       .eq("id", conn.id)
       .eq("user_id", context.userId);
+    if (error) throw new Error("Couldn't save. Please try again.");
     return { ok: true };
   });
 
@@ -201,7 +232,9 @@ export const saveDmRule = createServerFn({ method: "POST" })
   .inputValidator((d) => ruleSchema.parse(d))
   .handler(async ({ data, context }) => {
     await gate(context.userId);
-    await ownConnection(context as any, data.connectionId);
+    const conn = await ownConnection(context as any, data.connectionId);
+    if (conn.platform === "youtube" && data.trigger === "dm_keyword")
+      throw new Error("YouTube has no direct messages. Use a comment rule.");
     const row = {
       user_id: context.userId,
       connection_id: data.connectionId,

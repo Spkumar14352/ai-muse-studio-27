@@ -38,13 +38,13 @@ export const startOAuth = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({
     platform: platformSchema,
-    /** "dm" asks for the extra messaging permissions Auto DM needs (Instagram / Facebook only). */
+    /** "dm" asks for the extra messaging or comment permissions Auto DM needs (not LinkedIn). */
     purpose: z.enum(["publish", "dm"]).default("publish"),
   }).parse(d))
   .handler(async ({ data, context }) => {
     const isDm = data.purpose === "dm";
-    if (isDm && data.platform !== "instagram" && data.platform !== "facebook") {
-      throw new Error("Auto DM supports Instagram and Facebook only.");
+    if (isDm && data.platform === "linkedin") {
+      throw new Error("Auto DM supports Instagram, Facebook and YouTube only.");
     }
     if (isDm) {
       const { assertFeature } = await import("./plan-access.server");
@@ -74,7 +74,7 @@ export const startOAuth = createServerFn({ method: "POST" })
     let scopes = spec.scopes[data.platform];
     if (isDm) {
       const { DM_SCOPES } = await import("./auto-dm.server");
-      scopes = Array.from(new Set([...scopes, ...DM_SCOPES[data.platform as "instagram" | "facebook"]]));
+      scopes = Array.from(new Set([...scopes, ...DM_SCOPES[data.platform as "instagram" | "facebook" | "youtube"]]));
     }
     const params = new URLSearchParams({
       client_id: cfg.client_id as string,

@@ -139,7 +139,7 @@ export const FEATURES: FeatureDef[] = [
   },
   {
     id: "auto_dm",
-    label: "Auto DM (Instagram / Facebook)",
+    label: "Auto DM (Instagram / Facebook / YouTube)",
     paths: ["/auto-dm"],
     defaultTier: "creator",
     group: "page",
