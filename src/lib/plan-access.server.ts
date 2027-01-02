@@ -6,6 +6,7 @@ import {
   checkFeature,
   parseOverrides,
   planRequiredError,
+  trialAllows,
   tierForPlan,
   type Tier,
 } from "@/lib/plan-access";
@@ -53,7 +54,47 @@ export async function assertFeature(userId: string, featureId: string): Promise<
 /** Enforce the feature behind a credit-charged action, if it has one. */
 export async function assertActionAllowed(userId: string, action: string): Promise<void> {
   const featureId = ACTION_FEATURE[action];
-  if (featureId) await assertFeature(userId, featureId);
+  if (!featureId) return;
+  if (featureId === "videos" && trialAllows(action, false) && (await onVideoTrial(userId))) {
+    if (trialAllows(action, await hasUsedFreeVideo(userId))) return;
+  }
+  await assertFeature(userId, featureId);
+}
+
+/** True when the user's plan has no videos, so they're on the one free, watermarked video. */
+export async function onVideoTrial(userId: string): Promise<boolean> {
+  const [{ tier, isAdmin }, overrides] = await Promise.all([getUserTier(userId), getOverrides()]);
+  return !checkFeature("videos", tier, isAdmin, overrides).allowed;
+}
+
+const FREE_VIDEO = "free_video";
+
+export async function hasUsedFreeVideo(userId: string): Promise<boolean> {
+  const db = await admin();
+  const { data, error } = await db
+    .from("credit_ledger")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("action", FREE_VIDEO)
+    .limit(1);
+  if (error) throw new Error("Couldn't check your plan. Please try again.");
+  return (data ?? []).length > 0;
+}
+
+/** Records the free video with a 0-credit ledger row. The fixed key makes repeats harmless. */
+export async function markFreeVideoUsed(userId: string): Promise<void> {
+  const db = await admin();
+  const { data, error } = await db.rpc("reserve_credits", {
+    _user_id: userId,
+    _amount: 0,
+    _action: FREE_VIDEO,
+    _project_id: null as unknown as string,
+    _idempotency_key: `${userId}:${FREE_VIDEO}`,
+    _description: "Free video (with watermark)",
+  });
+  const row = data as { ok?: boolean; ledger_id?: string } | null;
+  if (error || !row?.ok || !row.ledger_id) throw new Error("Couldn't record the free video");
+  await db.rpc("finalize_credits", { _ledger_id: row.ledger_id });
 }
 
 /** Max connected accounts per platform for this user (Infinity for admins). */

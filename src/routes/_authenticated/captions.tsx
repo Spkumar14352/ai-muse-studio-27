@@ -1,3 +1,4 @@
+import { SectionLinks, TEXT_TOOLS } from "@/components/section-links";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -106,6 +107,7 @@ function CaptionsPage() {
 
   return (
     <div className="space-y-6 max-w-6xl">
+      <SectionLinks items={TEXT_TOOLS} />
       <HandoffBanner prefill={handoff} onDismiss={() => setHandoff(null)} />
       <ActiveStrategyBanner />
       <GenerationWizard

@@ -1818,6 +1818,9 @@ function logScriptJsonDebug(script: AiVideoScript) {
 
 function isHardAiFailure(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
+  // Out of credits or plan: say so instead of falling back to a template script.
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "insufficient_credits" || code === "plan_required") return true;
   return message.includes("AI gateway 402") || message.includes("AI gateway 429") || message.includes("Unauthorized") || message.includes(AI_NOT_CONFIGURED);
 }
 

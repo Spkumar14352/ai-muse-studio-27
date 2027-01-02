@@ -154,7 +154,7 @@ export const REFUND_INELIGIBLE = [
 export const TRUST_BADGES: TrustBadge[] = [
   { title: "Secure Payments", desc: "Razorpay + Stripe grade encryption on every transaction.", icon: "shield" },
   { title: "Commercial Usage", desc: "Use every output in client work and monetized content.", icon: "briefcase" },
-  { title: "Instant Downloads", desc: "MP4, PNG, PDF, ZIP — one click, no watermarks.", icon: "download" },
+  { title: "Instant Downloads", desc: "MP4, PNG, PDF, ZIP — one click. No watermarks on paid plans.", icon: "download" },
   { title: "Lifetime Plans", desc: "Pay once, keep access forever. No recurring bills.", icon: "infinity" },
   { title: "Monthly Plans", desc: "Fresh credits every month + all premium models.", icon: "calendar" },
   { title: "Credit Top-ups", desc: "Buy extra credits anytime. Top-ups never expire.", icon: "coins" },
@@ -168,8 +168,8 @@ export const EXTRA_FAQ = [
   { q: "Can I purchase additional credits?", a: "Absolutely. All users — free, monthly and lifetime — can buy credit top-up packs anytime from the Billing page." },
   { q: "What happens when my credits run out?", a: "Generation pauses until you top up or your monthly plan renews. Your projects and downloads always stay accessible." },
   { q: "Do credits expire?", a: "Monthly plan credits reset each billing cycle. Top-up credits and lifetime included credits do not expire unless configured otherwise." },
-  { q: "Can I publish directly to social media?", a: "Yes. Connect Instagram, YouTube, LinkedIn, TikTok and Facebook from the Connections page and publish or schedule in one click." },
-  { q: "Can I download everything?", a: "Yes — videos as MP4, images and thumbnails as PNG, carousels as PDF or ZIP. No watermarks, unlimited downloads." },
+  { q: "Can I publish directly to social media?", a: "You can publish and schedule to YouTube today. More platforms are being added; until then you can download and post anywhere." },
+  { q: "Can I download everything?", a: "Yes — videos as MP4, images and thumbnails as PNG, carousels as PDF or ZIP. Paid plans have no watermarks; the free trial video has a small one." },
   { q: "Can I request a refund?", a: "Refunds are available for eligible platform issues — see our Satisfaction Guarantee section for the full policy." },
   { q: "What happens if there is a technical issue?", a: "Contact support and we aim to respond within one business day. Most issues are resolved in 24–48 hours; unresolved eligible issues are credited or refunded." },
 ];

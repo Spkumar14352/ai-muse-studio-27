@@ -221,6 +221,27 @@ export const ACTION_FEATURE: Record<string, string> = {
   agent_campaign: "agents",
 };
 
+/**
+ * Free trial: a plan without videos still gets one video, with a watermark.
+ * These pages stay open so people can make it and come back to it, and these
+ * actions are allowed; starting another video is refused once it has been used.
+ */
+const TRIAL_PATHS = ["/videos", "/projects"];
+const TRIAL_START_ACTIONS = ["video_script", "video_scenes_plan"];
+const TRIAL_ACTIONS = [
+  ...TRIAL_START_ACTIONS,
+  "video_seo",
+  "video_title_variants",
+  "video_hook",
+  "video_chapters",
+  "video_audio",
+];
+
+/** Whether the trial covers an action, given whether the free video was already made. */
+export function trialAllows(action: string, used: boolean): boolean {
+  return TRIAL_ACTIONS.includes(action) && !(used && TRIAL_START_ACTIONS.includes(action));
+}
+
 export type TierOverrides = Record<string, Tier>;
 
 function isTier(v: unknown): v is Tier {
@@ -248,6 +269,7 @@ export function requiredTier(featureId: string, overrides: TierOverrides = {}): 
 /** Feature covering a pathname (longest matching prefix), or null if the page is open. */
 export function featureForPath(pathname: string): FeatureDef | null {
   const p = pathname.replace(/\/+$/, "") || "/";
+  if (TRIAL_PATHS.some((o) => p === o || p.startsWith(`${o}/`))) return null;
   if (OPEN_PATHS.some((o) => p === o || p.startsWith(`${o}/`))) return null;
   let best: { f: FeatureDef; len: number } | null = null;
   for (const f of FEATURES) {

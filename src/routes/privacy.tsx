@@ -17,6 +17,7 @@ function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
+      updated="2 January 2027"
       intro={<>CreatorFlow AI (“CreatorFlow”, “we”, “us”) is an AI content studio operated by ProdXStore, India, at creatorflowai.prodxstore.com. This policy explains what we collect, why, who we share it with, and how you can control or delete it.</>}
     >
       <Section title="1. Information we collect">
@@ -25,6 +26,7 @@ function PrivacyPage() {
           <li><b>Content you create:</b> prompts, scripts, uploaded images and references, and the images, videos, voiceovers, captions and other outputs you generate and save.</li>
           <li><b>Billing details:</b> your plan, credit balance, purchase history and invoices. Card, UPI and bank details are entered directly with our payment processor, Razorpay; we never see or store them.</li>
           <li><b>Connected social accounts:</b> if you connect YouTube, Instagram, Facebook or LinkedIn, we store the access tokens those services issue, plus the account or page name and ID you choose to post to.</li>
+          <li><b>Comments and messages, only with Auto DM on:</b> see section 4.</li>
           <li><b>Technical data:</b> basic logs (time of request, error messages) needed to run, secure and debug the service.</li>
         </ul>
         <p>We do not use advertising trackers or third-party analytics, and we do not sell your personal data.</p>
@@ -34,6 +36,7 @@ function PrivacyPage() {
         <ul>
           <li>To provide the service: generate content from your prompts, save your projects and deliver downloads.</li>
           <li>To publish or schedule posts to your connected social accounts — only content you choose, only when you click Publish or Schedule.</li>
+          <li>To send the automatic replies you set up, if you switch on Auto DM.</li>
           <li>To manage your plan, credits, payments and invoices.</li>
           <li>To respond to support requests and to prevent fraud and abuse.</li>
         </ul>
@@ -62,9 +65,18 @@ function PrivacyPage() {
 
       <Section title="4. Meta (Instagram, Facebook) and LinkedIn data">
         <p>
-          When you connect Instagram or Facebook, we access the Facebook Pages and Instagram professional accounts you choose, only to publish the posts you ask us to publish.
+          When you connect Instagram or Facebook, we access the Facebook Pages and Instagram professional accounts you choose, to publish the posts you ask us to publish.
           When you connect LinkedIn, we access your basic profile (name, picture) and permission to post on your behalf.
-          We don't read your messages, followers or other people's content.
+          Unless you switch on Auto DM, we don't read your messages or the comments on your posts. We never read your follower list.
+        </p>
+        <p>
+          <b>Auto DM (optional, Instagram and Facebook only).</b> If you switch on Auto DM for an account, Meta sends us the new comments on that account's posts and the new direct messages it receives.
+          We use them only to check whether they match a rule you set up, to send the reply you wrote, and to respect opt-outs (anyone can send STOP in a direct message).
+          This includes the text, the sender's account ID, their username or name when Meta provides it, and the time. We don't use this data for advertising, sell it, or use it to train AI models.
+        </p>
+        <p>
+          We delete the comments and messages we receive this way after 30 days. The log of replies sent, and the list of people who contacted the account (ID, name, last message time and opt-out choice), are kept until you disconnect the account or delete your CreatorFlow account.
+          You can switch Auto DM off at any time. If you commented on or messaged an account that uses Auto DM and want your data deleted, write to {mail}.
         </p>
       </Section>
 
@@ -75,7 +87,7 @@ function PrivacyPage() {
           <li><b>Vercel</b> — application hosting.</li>
           <li><b>AI model providers</b> (fal.ai, which runs models such as FLUX, Seedance and ElevenLabs voices, and OpenRouter for text models) — receive the prompts and media needed to generate your content.</li>
           <li><b>Razorpay</b> — payment processing.</li>
-          <li><b>YouTube, Instagram, Facebook, LinkedIn</b> — receive the content you choose to publish to them.</li>
+          <li><b>YouTube, Instagram, Facebook, LinkedIn</b> — receive the content you choose to publish to them and, if you use Auto DM, the replies you set up.</li>
         </ul>
         <p>We may disclose information if required by law or to protect the rights and safety of our users.</p>
       </Section>

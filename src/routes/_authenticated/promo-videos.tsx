@@ -23,7 +23,11 @@ import { Card } from "@/components/ui/card";
 import { CreatorFlowSelect } from "@/components/ui/creator-flow-select";
 import { supabase } from "@/integrations/supabase/client";
 import { ProjectsSection } from "@/components/projects-section";
-import { useQueryClient } from "@tanstack/react-query";
+import { posterFromImage } from "@/lib/video-poster";
+import { promoMusicStyle, promoVoiceClips, promoVoiceCredits } from "@/lib/promo-audio";
+import { reelSound } from "@/lib/product-reel/sound";
+import { ttsFetch } from "@/lib/tts-client";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { convertRenderToMp4 } from "@/lib/transcode-client";
 import { saveOutput } from "@/lib/local-store";
 import { useAccess, getAvailableCredits } from "@/lib/access";
@@ -163,9 +167,8 @@ function PromoVideosPage() {
   // or terminal failure so the next click starts a fresh operation. Retries
   // of the same in-flight request reuse the same key → server dedupes via
   // credit_ledger.idempotency_key and never double-charges / double-creates.
-  const planKeyRef = useRef<string | null>(null);
   const renderKeyRef = useRef<string | null>(null);
-  const sceneKeyRefs = useRef<Map<number, string>>(new Map());
+  const voiceClips = useRef<Map<string, AudioBuffer>>(new Map());
   const newKey = () =>
     (typeof crypto !== "undefined" && "randomUUID" in crypto)
       ? crypto.randomUUID()
@@ -174,6 +177,23 @@ function PromoVideosPage() {
 
 
   useEffect(() => { saveDraft(draft); }, [draft]);
+
+  // After a refresh the finished video is no longer in memory: open the saved copy.
+  const reopen = draft.step === 4 && !draft.videoUrl ? draft.projectId : null;
+  const savedVideo = useQuery({
+    queryKey: ["promo-saved-video", reopen],
+    enabled: !!reopen,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("projects").select("metadata").eq("id", reopen!).maybeSingle();
+      if (error) throw error;
+      const path = (data?.metadata as { render_path?: string } | null)?.render_path;
+      if (!path) return null;
+      const signed = await supabase.storage.from("renders").createSignedUrl(path, 60 * 60 * 24);
+      if (signed.error) throw signed.error;
+      return signed.data.signedUrl;
+    },
+  });
 
   const fmt = PROMO_FORMATS_BY_ID[draft.brief.format];
   const setBrief = useCallback(
@@ -201,11 +221,19 @@ function PromoVideosPage() {
   };
 
   // ---- Estimates ----
-  const estimatedSceneCount = Math.max(3, Math.min(9, Math.round(draft.brief.durationSec / 5)));
+  const estimatedSceneCount =
+    draft.plan?.scenes.length ?? Math.max(3, Math.min(9, Math.round(draft.brief.durationSec / 5)));
   // Plan (2) + scene step (2 per scene) + each scene image, which /api/generate-image
   // charges itself: 1 credit normally, HD price when real product photos are used.
   const sceneImageCost = draft.productImages.length ? 8 : 1;
-  const estimatedCredits = 2 + estimatedSceneCount * (2 + sceneImageCost);
+  const voiceCredits = promoVoiceCredits({
+    voice: draft.brief.voiceover,
+    language: draft.brief.language,
+    lines: draft.plan?.scenes.map((s) => s.voiceover),
+    scenes: estimatedSceneCount,
+    seconds: draft.brief.durationSec,
+  });
+  const estimatedCredits = 2 + estimatedSceneCount * (2 + sceneImageCost) + voiceCredits;
 
   // ---- Step actions ----
   const detailsReady =
@@ -214,19 +242,10 @@ function PromoVideosPage() {
   const runPlanning = async () => {
     if (!detailsReady || planning) return;
     setPlanning(true);
-    if (!planKeyRef.current) planKeyRef.current = newKey();
     try {
-      const plan = await runWithCredits(
-        {
-          action: "promo_plan",
-          amount: 2,
-          description: `Promo plan — ${draft.brief.productName}`.slice(0, 200),
-          inputHash: planKeyRef.current,
-        },
-        () => planFn({ data: draft.brief }) as Promise<PromoPlan>,
-      );
+      const plan = (await planFn({ data: draft.brief })) as PromoPlan; // charged on the server
+      void queryClient.invalidateQueries({ queryKey: ["access"] });
       setDraft((d) => ({ ...d, plan, step: 2, sceneImages: new Array(plan.scenes.length).fill(null) }));
-      planKeyRef.current = null; // success → new operation gets a fresh key
       toast.success("AI plan ready — review or edit before generating");
     } catch (e) {
       const code = (e as { code?: string })?.code;
@@ -234,7 +253,6 @@ function PromoVideosPage() {
         // Modal already surfaced by useCreditGuard; keep key for retry.
       } else {
         console.error("[promo-video] planning failed", e);
-        planKeyRef.current = null; // terminal failure → next click is a new op
         toast.error(GENERIC_ERR);
       }
     } finally {
@@ -255,20 +273,12 @@ function PromoVideosPage() {
   const regenerateScene = async (i: number, instruction?: string) => {
     if (!draft.plan || regeneratingIdx !== null) return;
     setRegeneratingIdx(i);
-    if (!sceneKeyRefs.current.get(i)) sceneKeyRefs.current.set(i, newKey());
-    const key = sceneKeyRefs.current.get(i)!;
     try {
-      const next = await runWithCredits(
-        {
-          action: "promo_scene_regen",
-          amount: 1,
-          description: `Rewrite scene ${i + 1}`,
-          inputHash: key,
-        },
-        () => regenSceneFn({ data: { brief: draft.brief, scene: draft.plan!.scenes[i], instruction } }) as Promise<PromoScene>,
-      );
+      const next = (await regenSceneFn({
+        data: { brief: draft.brief, scene: draft.plan.scenes[i], instruction },
+      })) as PromoScene; // charged on the server
+      void queryClient.invalidateQueries({ queryKey: ["access"] });
       updateScene(i, next);
-      sceneKeyRefs.current.delete(i);
       toast.success(`Scene ${i + 1} rewritten`);
     } catch (e) {
       const code = (e as { code?: string })?.code;
@@ -276,7 +286,6 @@ function PromoVideosPage() {
         // keep key for retry after top-up
       } else {
         console.error("[promo-video] scene regen failed", e);
-        sceneKeyRefs.current.delete(i);
         toast.error(GENERIC_ERR);
       }
     } finally {
@@ -303,11 +312,14 @@ function PromoVideosPage() {
       renderKeyRef.current = null; // success
     } catch (e) {
       const code = (e as { code?: string })?.code;
+      // The charge was refunded or never made, so the next click is a new one.
+      renderKeyRef.current = null;
       if (code === "insufficient_credits") {
-        // keep key for retry
+        // Before starting, useCreditGuard shows its own dialog; part-way through, say what ran out.
+        const msg = e instanceof Error ? e.message : "";
+        if (/voiceover/.test(msg)) toast.error(`${msg} Top up in Billing, then try again.`);
       } else {
         console.error("[promo-video] generation failed", e);
-        renderKeyRef.current = null; // terminal failure → next click new op
         toast.error(GENERIC_ERR);
       }
     } finally {
@@ -323,6 +335,16 @@ function PromoVideosPage() {
     const fmtLocal = PROMO_FORMATS_BY_ID[plan.format];
     const isVertical = fmtLocal.aspect === "9:16";
     const ratio = fmtLocal.aspect;
+
+    // 0) Voice first: if it can't be made, we stop before paying for images.
+    const sceneAudio = await promoVoiceClips(plan.scenes.map((s) => s.voiceover), {
+      voice: draft.brief.voiceover,
+      language: draft.brief.language,
+      cache: voiceClips.current,
+      speak: ttsFetch,
+      signal: abortRef.current?.signal,
+    });
+    const hasVoice = sceneAudio.some(Boolean);
 
     // 1) Generate a still per scene (skip if already have one).
     const stills: (string | null)[] = draft.sceneImages.slice();
@@ -362,8 +384,22 @@ function PromoVideosPage() {
       transition: (s.transition as TransitionStyle | undefined) ?? "fade",
     }));
 
+    const musicSec = plan.scenes.reduce(
+      (sum, s, i) => sum + Math.max(s.duration_sec, (sceneAudio[i]?.duration ?? 0) + 0.25), 2);
+    const music = draft.brief.music
+      ? await reelSound({
+          len: musicSec, sound: promoMusicStyle(plan.music_mood, draft.brief.tone),
+          whoosh: [], pop: [], keys: [],
+        })
+      : null;
+
     const result = await renderVideo({
       title: plan.title,
+      square: ratio === "1:1",
+      sceneAudio,
+      ...(hasVoice ? { targetDurationSec: plan.scenes.reduce((a, s) => a + s.duration_sec, 0) } : {}),
+      mixAssets: music ? [{ track: "music", sceneIds: [], offset: 0, buffer: music }] : [],
+      audioSettings: { musicVolume: hasVoice ? 0.4 : 0.8 },
       platform: isVertical ? "instagram" : "youtube",
       contentType: isVertical ? "short_reel" : "product_promo",
       scenes,
@@ -394,6 +430,7 @@ function PromoVideosPage() {
       cta: plan.cta,
       objective: draft.brief.goal,
       format: "promo_video",
+      poster_url: await posterFromImage(stills.find(Boolean)),
       metadata: {
         brief: draft.brief,
         plan,
@@ -527,7 +564,8 @@ function PromoVideosPage() {
         {draft.step === 4 && draft.plan && (
           <ReviewStep
             plan={draft.plan}
-            videoUrl={draft.videoUrl}
+            videoUrl={draft.videoUrl ?? savedVideo.data ?? null}
+            loading={savedVideo.isLoading}
             sceneImages={draft.sceneImages}
             fmt={fmt}
             onRerender={runGeneration}
@@ -565,6 +603,7 @@ function PromoVideosPage() {
               </div>
               <div className="text-xs text-muted-foreground">
                 Plan 2 cr · {estimatedSceneCount} scenes × {2 + sceneImageCost} cr{draft.productImages.length ? " (HD images with your photos)" : ""}
+                {voiceCredits ? ` · voice ${voiceCredits} cr` : ""}
               </div>
               {(() => {
                 const available = access ? getAvailableCredits(access) : null;
@@ -1063,10 +1102,11 @@ function GenerateStep({
 // ---------- Step 5: Review ----------
 
 function ReviewStep({
-  plan, videoUrl, sceneImages, fmt, onRerender, onBack, onReset,
+  plan, videoUrl, loading, sceneImages, fmt, onRerender, onBack, onReset,
 }: {
   plan: PromoPlan;
   videoUrl: string | null;
+  loading: boolean;
   sceneImages: (string | null)[];
   fmt: typeof PROMO_FORMATS[number];
   onRerender: () => void;
@@ -1100,8 +1140,8 @@ function ReviewStep({
             {videoUrl ? (
               <video src={videoUrl} controls playsInline className="w-full max-h-[540px] bg-black" />
             ) : (
-              <div className="grid aspect-video place-items-center text-sm text-muted-foreground">
-                Your video is being finalised — hit Retry if you don't see it.
+              <div className="grid aspect-video place-items-center px-4 text-center text-sm text-muted-foreground">
+                {loading ? "Opening your video…" : "This video wasn't saved. Use Re-render to make it again."}
               </div>
             )}
           </div>
@@ -1139,7 +1179,7 @@ function ReviewStep({
         {plan.scenes.map((s, i) => {
           const img = sceneImages[i];
           return (
-            <div key={i} className="overflow-hidden rounded-lg border border-border bg-white/5 aspect-video">
+            <div key={i} className={`overflow-hidden rounded-lg border border-border bg-white/5 ${fmt.aspect === "9:16" ? "aspect-[9/16]" : fmt.aspect === "1:1" ? "aspect-square" : "aspect-video"}`}>
               {img ? <img src={img} alt={`Scene ${s.n}`} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-[10px] text-muted-foreground">Scene {s.n}</div>}
             </div>
           );

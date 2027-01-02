@@ -51,7 +51,7 @@ export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: 
   }, [kitId, revision]);
   const selectKit = (id: string) => {
     setKitId(id); setNotice(""); setError("");
-    setDraft(catalog?.kits.find(k => k.id === id)?.profile ?? template("creatorflow"));
+    setDraft(catalog?.kits.find(k => k.id === id)?.profile ?? template(scope === "all" ? "creatorflow" : scope));
   };
   const change = (patch: Partial<Profile>) => { setDraft(d => ({ ...d, ...patch })); setNotice(""); };
   const issues = catalog ? reviewIssues(draft, catalog) : [];
@@ -76,6 +76,7 @@ export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, catalog]);
   const planning = page !== null && PLAN.includes(page);
+  const scopeMatches = scope === "all" || (kit && draft.productKey === scope && (!kit.profile || kit.profile.productKey === scope));
   const screen = page === "calendar" || page === "studio" ? page : "campaigns";
   return <main className="grid" hidden={page === null}>
     <Pane show={page === "command"}><MarketingCommand ops={ops} catalog={catalog} go={go} /><MarketingSocial api={api} social={ops.social} reload={reloadOps} compact /></Pane>
@@ -90,19 +91,20 @@ export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: 
           <label style={field}>Brand Kit
             <select disabled={busy} value={kitId} onChange={e => { if (!dirty || window.confirm("Discard unsaved draft changes?")) selectKit(e.target.value); }}>
               <option value="">Select an owned Brand Kit</option>
-              {catalog.kits.map(k => <option key={k.id} value={k.id}>{k.name}{k.profile ? " · " + PRODUCTS[k.profile.productKey] : " · unassigned"}</option>)}
+              {catalog.kits.filter(k=>scope==="all" || !k.profile || k.profile.productKey===scope || k.id===kitId).map(k => <option key={k.id} value={k.id}>{k.name}{k.profile ? " · " + PRODUCTS[k.profile.productKey] : " · unassigned"}</option>)}
             </select>
           </label>}
         {kit && <p className="muted small">Brand: {kit.name} · {kit.primary_color ?? "No primary color"} / {kit.secondary_color ?? "No secondary color"} · {kit.referenceCount} kit references (ownership and usage rights to be reviewed before generation).</p>}
       </>}
     </section>
-    {catalog && kit && <>
+    {catalog && kit && !scopeMatches && <p className="alert" role="status">This kit belongs to another product. Choose a matching or unassigned kit; your unsaved draft is preserved until you explicitly change kits.</p>}
+    {catalog && kit && scopeMatches && <>
       <section className="card" hidden={screen !== "campaigns"}>
         <header><h2><Icon name="brief" size={16} />Product brief</h2><span className="badge">{dirty ? "Unsaved draft" : "Saved draft"}</span></header>
         <fieldset disabled={busy} style={{ display: "grid", gap: 12, border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <label style={field}>Product
             <select value={draft.productKey} disabled={!!kit.profile} onChange={e => { if (window.confirm("Reset this unsaved brief for another product?")) { setDraft(template(e.target.value as ProductKey)); setNotice(""); } }}>
-              {Object.entries(PRODUCTS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              {Object.entries(PRODUCTS).filter(([id])=>scope==="all" || id===scope).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
           <label style={field}>Business
@@ -159,3 +161,4 @@ export function Marketing({ page, scope, ops, reloadOps, metrics, go }: { page: 
     <Pane show={page === "conversions"}>{metrics && <Growth m={metrics} />}<MarketingOperations api={api} catalog={catalog} /></Pane>
   </main>;
 }
+

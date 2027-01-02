@@ -3,6 +3,7 @@
 // URL is missing or fails to load.
 
 import { useState } from "react";
+import { frameUrl } from "@/lib/video-poster";
 import { Play, Film, Video as VideoIcon, Image as ImageIcon, Layers } from "lucide-react";
 
 type Props = {
@@ -11,6 +12,10 @@ type Props = {
   style?: string | null;
   platform?: string | null;
   thumbnailUrl?: string | null;
+  /** Used when there is no picture: the card shows a frame of this video. */
+  videoUrl?: string | null;
+  /** Short line on the placeholder, e.g. why there is no picture. */
+  note?: string | null;
   status?: string | null;
   /** "portrait" for shorts/reels, "landscape" for long videos, "square" for carousels/images. */
   aspect?: "portrait" | "landscape" | "square";
@@ -45,6 +50,7 @@ function typeLabel(t?: string | null): string {
   const v = (t ?? "").toLowerCase();
   if (v === "short_reel" || v.includes("short") || v.includes("reel")) return "SHORT REEL";
   if (v === "long_video" || v.includes("long")) return "LONG VIDEO";
+  if (v === "promo_video") return "PROMO";
   if (v === "ugc") return "UGC";
   if (v.includes("carousel")) return "CAROUSEL";
   if (v.includes("thumbnail")) return "THUMBNAIL";
@@ -58,10 +64,13 @@ export function ProjectThumbnail({
   style,
   platform,
   thumbnailUrl,
+  videoUrl,
+  note,
   status,
   aspect = "landscape",
 }: Props) {
   const [broken, setBroken] = useState(false);
+  const [videoBroken, setVideoBroken] = useState(false);
   const showImage = Boolean(thumbnailUrl) && !broken;
   const gradient = GRADIENTS[hash(title || "x") % GRADIENTS.length];
   const Icon = typeIcon(contentType);
@@ -82,6 +91,17 @@ export function ProjectThumbnail({
           onError={() => setBroken(true)}
           className="absolute inset-0 w-full h-full object-cover"
         />
+      ) : videoUrl && !videoBroken ? (
+        <video
+          src={frameUrl(videoUrl)}
+          muted
+          playsInline
+          preload="metadata"
+          tabIndex={-1}
+          aria-label={title}
+          onError={() => setVideoBroken(true)}
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover"
+        />
       ) : (
         <div className={`absolute inset-0 bg-gradient-to-br ${gradient}`}>
           <div className="absolute inset-0 opacity-30 bg-[radial-gradient(ellipse_at_top_left,white,transparent_60%)]" />
@@ -90,6 +110,7 @@ export function ProjectThumbnail({
             <div className="text-white font-bold text-sm leading-tight line-clamp-3 drop-shadow">
               {title}
             </div>
+            {note && <div className="mt-2 text-xs text-white/90 drop-shadow">{note}</div>}
           </div>
         </div>
       )}

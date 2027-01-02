@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { languageAndFidelityRules, resolveContentLanguage } from "@/lib/content-language";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { chargeMiddleware } from "@/lib/credits-guard.server";
+import { chargeMiddleware, freeHelperMiddleware } from "@/lib/credits-guard.server";
 import { z } from "zod";
 import { parseStructuredJsonResponse } from "@/lib/video-json";
 import { buildFallbackScenesFromScript, buildFallbackVideoScript } from "@/lib/video-fallback";
@@ -1027,7 +1027,7 @@ function timeToSec(t: string): number {
 
 /** Blueprint review → "Auto-shorten long lines". Rewrites lines to fit their scene, same language. */
 export const shortenVoiceoverLines = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, freeHelperMiddleware("videos", "shorten_lines")])
   .inputValidator((v: unknown) => z.object({
     language: z.string().max(40).default("English"),
     lines: z.array(z.object({ n: z.number().int(), text: z.string().max(2000), maxWords: z.number().int().min(1).max(200) })).min(1).max(120),

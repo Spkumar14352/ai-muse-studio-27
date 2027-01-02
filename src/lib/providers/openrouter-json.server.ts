@@ -97,7 +97,7 @@ export async function openrouterJson(opts: OpenrouterJsonOptions): Promise<Openr
         usage: { include: true },
         reasoning: opts.reasoning ?? { max_tokens: 0 },
       }),
-    });
+    }, { backup: false }); // spend was reserved at this model's price
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new OpenrouterError(`AI request failed: ${msg}`.slice(0, 300), { retryable: true });

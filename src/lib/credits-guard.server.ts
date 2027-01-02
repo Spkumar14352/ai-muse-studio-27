@@ -65,12 +65,15 @@ export const ACTION_COSTS = {
   thumbnail_analyze: 0,
   thumbnail_reverse: 1,
 
+  // Ad creatives
+  ad_copy: 1,
+
   // Promo video
-  promo_plan: 1,
+  promo_plan: 2,
   promo_scene_regen: 1,
 
   // SEO package
-  seo_package: 2,
+  seo_package: 5,
   seo_regen: 1,
 
   // Repurpose
@@ -231,5 +234,18 @@ export function chargeMiddleware(action: string, amount?: number) {
       await reservation.refund(err instanceof Error ? err.message : "generation_failed");
       throw err;
     }
+  });
+}
+
+/** Refuses callers whose plan doesn't include a feature, and caps how often a free helper runs. */
+export function freeHelperMiddleware(featureId: string, action: string) {
+  return createMiddleware({ type: "function" }).server(async ({ next, context }) => {
+    const { userId } = context as unknown as { userId?: string };
+    if (!userId) throw new Error("freeHelperMiddleware requires requireSupabaseAuth first");
+    const { assertFeature, onVideoTrial } = await import("@/lib/plan-access.server");
+    if (featureId !== "videos" || !(await onVideoTrial(userId))) await assertFeature(userId, featureId);
+    const { limitFreeAi } = await import("@/lib/ai-rate-limit.server");
+    await limitFreeAi(userId, action);
+    return next();
   });
 }

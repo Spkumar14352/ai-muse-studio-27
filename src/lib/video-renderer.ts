@@ -17,6 +17,8 @@ import type { AudioSettings } from "./audio-generation";
 import { computeRenderTimeline } from "@/lib/render-timeline";
 import { getStyle } from "./constants";
 import { ttsFetch } from "@/lib/tts-client";
+import { getRenderPolicyFn, markFreeVideoFn } from "@/lib/render-policy.functions";
+import { drawWatermark } from "@/lib/watermark";
 import { fetchGeneratedImage } from "@/lib/image-stream";
 
 const LOG = (...args: unknown[]) => console.info("[video-renderer]", ...args);
@@ -74,6 +76,8 @@ export type RenderOptions = {
   signal?: AbortSignal;
   /** Force a specific container/codec instead of the browser's best choice. Used by the codec-fallback retry. */
   preferredContainer?: "webm" | "mp4";
+  /** Draw a 1:1 picture instead of the platform's vertical or wide one. */
+  square?: boolean;
   /** When false, on_screen_text overlays are not drawn. Defaults to true. */
   showOnScreenText?: boolean;
   /**
@@ -470,6 +474,8 @@ function truncate(s: string, n: number) { return s.length > n ? s.slice(0, n - 1
 
 export async function renderVideo(opts: RenderOptions): Promise<RenderResult> {
   opts.signal?.throwIfAborted();
+  // The server says whether this plan's videos carry the watermark.
+  const { watermark } = await getRenderPolicyFn();
   // Fetch the lazy WebM helper NOW, not after a long render: if the site is
   // redeployed mid-render, the old build's chunk would no longer exist.
   const webmFixModule = import("webm-duration-fix").catch(() => null);
@@ -481,6 +487,8 @@ export async function renderVideo(opts: RenderOptions): Promise<RenderResult> {
   const settings = opts.exportSettings ? browserExportSchema.parse(opts.exportSettings) : undefined;
   const [W, H] = settings
     ? exportDimensions(settings.resolution, settings.aspectRatio)
+    : opts.square
+      ? [960, 960]
     : isVertical
       ? [720, 1280]
       : [1280, 720];
@@ -720,6 +728,7 @@ export async function renderVideo(opts: RenderOptions): Promise<RenderResult> {
         showOnScreenText: settings?.subtitles ?? opts.showOnScreenText,
         fit: settings?.fit,
       });
+      if (watermark) drawWatermark(ctx, W, H);
       requestFrame();
       opts.onProgress?.(clamped / totalDuration);
       if (elapsed >= totalDuration) { finish(); return; }
@@ -790,6 +799,7 @@ export async function renderVideo(opts: RenderOptions): Promise<RenderResult> {
     throw new Error("Rendered video blob is empty after encoding.");
   }
 
+  if (watermark) await markFreeVideoFn();
   return { blob, mimeType: mime, extension: ext, durationSec: totalDuration };
 }
 

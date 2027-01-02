@@ -14,8 +14,8 @@ import { useTheme } from "./theme";
 import { needsYou } from "./needs-you";
 import { opsNeeds, useOps } from "./ops";
 import { MODULES, moduleOf, pageOf, pathOf, routeFrom, type Route } from "./nav";
-import { marketingScope, PLACES, placeOf, PRODUCT_KEYS, salesFilter, storeProduct, type Scope, type StoreProductRef } from "./product-scope";
-import { PRODUCTS } from "./marketing-profile";
+import { marketingScope, productRegistry, resolveProduct, salesFilter, type Scope, type StoreProductRef } from "./product-scope";
+import { ProductCenter } from "./ProductCenter";
 import { CommandPalette, type Command } from "./CommandPalette";
 import type { StoreTab } from "./Store";
 import type { MarketingPage } from "./Marketing";
@@ -81,16 +81,18 @@ function Authed({ session }: { session: Session }) {
   const [loading, setLoading] = useState(false);
   const [refreshed, setRefreshed] = useState(0);
   const [store, setStore] = useState<StoreProductRef[] | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [ops, reloadOps] = useOps();
 
   const load = useCallback(async () => {
     setLoading(true);
     const [metrics, products] = await Promise.all([
       supabase.rpc("hq_metrics", { p_days: days }),
-      supabase.from("pxs_products").select("id,name,is_active,show_in_store,coming_soon,category").order("display_order"),
+      supabase.from("pxs_products").select("id,name,slug,is_active,show_in_store,coming_soon,category,landing_url,external_checkout_url,currency,cta_text,sales_enabled,updated_at,featured").order("display_order"),
     ]);
     setLoading(false);
-    setStore((old) => (products.error ? old ?? [] : (products.data ?? []) as StoreProductRef[]));
+    setCatalogError(products.error?.message ?? null);
+    setStore((old) => (products.error ? old : (products.data ?? []) as StoreProductRef[]));
     setRefreshed((n) => n + 1);
     if (metrics.error) {
       setError({ text: metrics.error.message, forbidden: metrics.error.code === "42501" || /forbidden/i.test(metrics.error.message) });
@@ -128,9 +130,11 @@ function Authed({ session }: { session: Session }) {
   // ---- preferences ----
   const [scope, setScopeState] = useState<Scope>(() => read("hq-product") || "all");
   const setScope = useCallback((v: Scope) => { setScopeState(v); write("hq-product", v); }, []);
-  const product = useMemo(() => storeProduct(scope, store ?? []), [scope, store]);
-  const filter = useMemo(() => salesFilter(product), [product]);
-  const brief = marketingScope(scope, store ?? []);
+  const registry = useMemo(() => productRegistry(store ?? []), [store]);
+  const entry = useMemo(() => resolveProduct(scope, store ?? []), [scope, store]);
+  const product = entry?.store;
+  const filter = useMemo(() => salesFilter(scope, store ?? [], !!store && !catalogError), [scope, store, catalogError]);
+  const brief = (!store || catalogError) && scope !== "all" ? "unavailable" : marketingScope(scope, store ?? []);
   const [theme, setTheme] = useTheme();
   const [narrow, setNarrow] = useState(() => read("hq-sidebar") === "narrow");
   const pickDays = useCallback((r: number) => { setDays(r); write("hq-days", String(r)); }, []);
@@ -150,12 +154,12 @@ function Authed({ session }: { session: Session }) {
   const commands = useMemo<Command[]>(() => [
     ...MODULES.flatMap((x) => x.pages.map((p) => ({ id: `${x.id}-${p.id}`, label: p.label, group: x.label, icon: p.icon, words: p.words, run: () => go(pathOf({ module: x.id, page: p.id })) }))),
     { id: "all", label: "Show all products", group: "Product", icon: "portfolio", run: () => setScope("all") },
-    ...(store ?? []).map((x) => ({ id: `p-${x.id}`, label: `Show ${x.name}`, group: "Product", icon: "portfolio" as const, run: () => setScope(x.id) })),
+    ...registry.map((x) => ({ id: `p-${x.id}`, label: `Show ${x.name}`, group: "Product", icon: "portfolio" as const, run: () => setScope(x.id) })),
     { id: "refresh", label: "Refresh numbers", group: "Actions", icon: "refresh", words: "reload", run: refresh },
     ...RANGES.map((r) => ({ id: `d${r}`, label: `Show last ${r} days`, group: "Actions", icon: "calendar" as const, run: () => pickDays(r) })),
     ...(["dark", "light", "system"] as const).map((t) => ({ id: `t-${t}`, label: `Use ${t} theme`, group: "Actions", icon: t === "dark" ? "moon" as const : t === "light" ? "sun" as const : "system" as const, run: () => setTheme(t) })),
     { id: "signout", label: "Sign out", group: "Actions", icon: "signout", run: signOut },
-  ], [go, refresh, pickDays, store, setScope, setTheme, signOut]);
+  ], [go, refresh, pickDays, registry, setScope, setTheme, signOut]);
 
   // Marketing opens on first use, then stays loaded so an unsaved brief survives visiting other pages.
   const marketingPage = MARKETING_PAGES[`${route.module}/${route.page}`] ?? null;
@@ -220,13 +224,12 @@ function Authed({ session }: { session: Session }) {
           <div className="top-title"><span className="muted small">{mod.label}</span><h1>{page.label}</h1></div>
           <div className="controls">
             <span className="muted small updated">{m ? `Updated ${ago(m.generated_at)}` : ""}</span>
-            {scoped && <select className="scope" value={marketingPage ? brief : product?.id ?? "all"} onChange={(e) => setScope(e.target.value)} aria-label="Product">
-              <option value="all">All products</option>{marketingPage
-                ? PRODUCT_KEYS.map((k) => <option key={k} value={k}>{PRODUCTS[k]}</option>)
-                : PLACES.map((place) => {
-                  const list = (store ?? []).filter((x) => placeOf(x) === place);
-                  return list.length > 0 && <optgroup key={place} label={place}>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>;
-                })}</select>}
+            {scoped && <select className="scope" value={entry?.id ?? scope} onChange={(e) => setScope(e.target.value)} aria-label="Product">
+              <option value="all">All products</option>
+              {scope !== "all" && !entry && <option value={scope}>Unavailable product</option>}
+              <optgroup label="Store catalogue">{registry.filter(x=>x.store).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+              <optgroup label="Other applications">{registry.filter(x=>!x.store).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+            </select>}
             {page.days && <div className="seg" role="group" aria-label="Date range">
               {RANGES.map((r) => <button key={r} aria-pressed={days === r} className={days === r ? "on" : ""} onClick={() => pickDays(r)}>{r}d</button>)}
             </div>}
@@ -237,14 +240,16 @@ function Authed({ session }: { session: Session }) {
         <nav className="subtabs page-tabs" aria-label={`${mod.label} pages`}>
           {mod.pages.map((p) => <a key={p.id} {...link({ module: mod.id, page: p.id })} aria-current={p.id === page.id ? "page" : undefined}><Icon name={p.icon} size={15} />{p.label}</a>)}
         </nav>
+        {catalogError && <div className="alert">Catalogue unavailable: {catalogError} <button className="link" onClick={refresh}>Try again</button></div>}
         {error && <div className="alert">Couldn't load the CreatorFlow AI numbers: {error.text} <button className="link" onClick={refresh}>Try again</button></div>}
         <Suspense fallback={<Skeleton />}>
-          {at === "overview/executive" && <Executive m={m} metricsFailed={!!error} ops={ops} days={days} product={product} setScope={setScope} filter={filter} store={store} name={firstName} go={go} refreshed={refreshed} />}
+          {at === "commerce/registry" && <ProductCenter store={store} error={catalogError} setScope={setScope} go={go} refresh={refresh} />}
+          {at === "overview/executive" && <Executive key={scope} scope={scope} m={m} metricsFailed={!!error} ops={ops} days={days} product={product} setScope={setScope} filter={filter} store={catalogError ? null : store} name={firstName} go={go} refreshed={refreshed} />}
           {at === "overview/summary" && <Summary m={m} />}
-          {at === "commerce/revenue" && <Portfolio filter={filter} />}
-          {storeTab && (scoped && filter.kind === "business" && storeTab !== "products"
-            ? <main className="card"><div className="empty"><Icon name="store" size={22} /><b>{product?.name} sells through its own app</b><span className="muted">This page shows sales from pay.prodxstore.com only. See its sales under Revenue.</span><button onClick={() => setScope("all")}>Show all products</button></div></main>
-            : <Store tab={storeTab} days={days} refreshed={m?.generated_at} filter={storeTab === "products" && product ? { kind: "product", id: product.id, name: product.name } : filter} />)}
+          {at === "commerce/revenue" && (filter.kind === "unavailable" ? <ScopeUnavailable reason={filter.reason} reset={() => setScope("all")} /> : <Portfolio key={scope} filter={filter} />)}
+          {storeTab && (scoped && scope !== "all" && (storeTab === "products" ? !product || !!catalogError : filter.kind !== "product")
+            ? <ScopeUnavailable reason={storeTab === "products" ? "No verified store listing for this selection." : filter.kind === "unavailable" ? filter.reason : "This page shows store checkout only. See the app's business ledger under Revenue."} reset={() => setScope("all")} />
+            : <Store key={scope} tab={storeTab} days={days} refreshed={String(refreshed)} onCatalogChange={refresh} filter={!scoped ? {kind:"all"} : storeTab === "products" && product ? { kind: "product", id: product.id, name: product.name } : filter} />)}
           {at === "commerce/followups" && <FollowUps m={m} days={days} refreshed={refreshed} />}
           {at === "analytics/sales" && (m ? <AppSales m={m} /> : !error && <Skeleton />)}
           {at === "automation/workflows" && <Workflows m={m} ops={ops} go={go} />}
@@ -254,7 +259,8 @@ function Authed({ session }: { session: Session }) {
           {at === "system/integrations" && <Integrations m={m} ops={ops} go={go} />}
           {at === "system/audit" && <Audit />}
           {at === "system/settings" && <SettingsPage theme={theme} setTheme={setTheme} days={days} setDays={pickDays} ranges={RANGES} email={session.user.email} signOut={signOut} go={go} />}
-          {(marketingUsed || marketingPage) && <Marketing key={session.user.id} page={marketingPage} scope={brief} ops={ops} reloadOps={reloadOps} metrics={m} go={go} />}
+          {marketingPage && scoped && brief === "unavailable" && <ScopeUnavailable reason="No unambiguous marketing mapping for this product. Use Product Center to review its listing and destination." reset={() => setScope("all")} />}
+          {(marketingUsed || marketingPage) && <Marketing key={session.user.id} page={marketingPage && scoped && brief === "unavailable" ? null : marketingPage} scope={brief === "unavailable" ? "all" : brief} ops={ops} reloadOps={reloadOps} metrics={m} go={go} />}
         </Suspense>
         <footer className="muted small">Live from the ProdXStore database. Refreshes every 5 minutes. Times in IST.</footer>
       </div>
@@ -277,3 +283,6 @@ function Authed({ session }: { session: Session }) {
 }
 
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgent);
+
+
+function ScopeUnavailable({reason,reset}:{reason:string;reset:()=>void}) { return <section className="card"><div className="empty"><Icon name="portfolio" size={24}/><b>Product data unavailable</b><span className="muted">{reason}</span><button onClick={reset}>Show all products explicitly</button></div></section>; }

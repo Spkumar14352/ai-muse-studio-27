@@ -232,15 +232,9 @@ export async function runDailyAgents(): Promise<Record<string, unknown>> {
   // Mondays (IST) — the cron runs at 08:10 IST.
   const ist = new Date(Date.now() + 5.5 * 3600e3);
   if (ist.getUTCDay() === 1) out.pm = await runProductManager().catch((e) => ({ error: String(e) }));
-  // Marketing: social plan + posts on Mondays and Thursdays, promotion ideas on Wednesdays.
-  // Everything lands in the approval inbox — nothing is posted automatically.
+  // Post Creator is paused (2027-01): its drafts were piling up unapproved. It
+  // still runs on demand from Agent HQ. Promotion ideas on Wednesdays.
   const m = await import("@/lib/agents/marketing.server");
-  const cp = await import("@/lib/agents/content-plan.server");
-  // Every day: draft the next two days of the content plan.
-  out.contentPlan = await cp.runContentPlanCreator("schedule", { daysAhead: 2 }).catch((e) => ({ error: String(e) }));
-  // The freestyle Mon/Thu social plan only runs when the content plan has nothing for the week.
-  const planned = await cp.planCoversNextWeek().catch(() => false);
-  if (!planned && (ist.getUTCDay() === 1 || ist.getUTCDay() === 4)) out.social = await m.runSocialMediaManager("schedule", { count: 4 }).catch((e) => ({ error: String(e) }));
   if (ist.getUTCDay() === 3) out.promo = await m.runAppPromoter("schedule", { count: 5 }).catch((e) => ({ error: String(e) }));
   return out;
 }

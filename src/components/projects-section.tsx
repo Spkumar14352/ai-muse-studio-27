@@ -65,7 +65,7 @@ export function ProjectsSection({
       const { data, error } = await supabase
         .from("projects")
         .select(
-          "id, title, content_type, created_at, updated_at, style, platform, status, thumbnail_url, cover_image_url, poster_url",
+          "id, title, content_type, created_at, updated_at, style, platform, status, aspect_ratio, thumbnail_url, cover_image_url, poster_url, render_path:metadata->>render_path",
         )
         .in("content_type", contentTypes)
         .order("updated_at", { ascending: false })
@@ -75,7 +75,17 @@ export function ProjectsSection({
         throw error;
       }
       console.info("[projects-section] fetched", { cacheKey, count: data?.length ?? 0 });
-      return data ?? [];
+      const rows = data ?? [];
+      // Videos saved without a cover picture: show a frame of the video itself.
+      const bare = rows.filter((p) => p.render_path && !(p.thumbnail_url || p.cover_image_url || p.poster_url));
+      const links = new Map<string, string>();
+      if (bare.length) {
+        const { data: signed } = await supabase.storage
+          .from("renders")
+          .createSignedUrls(bare.map((p) => p.render_path as string), 60 * 60 * 24);
+        for (const s of signed ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
+      }
+      return rows.map((p) => ({ ...p, frame_url: links.get(p.render_path ?? "") ?? null }));
     },
     retry: 1,
   });
@@ -224,7 +234,9 @@ export function ProjectsSection({
           {rows.map((p) => {
             const ct = (p.content_type ?? "").toLowerCase();
             const cardAspect: "portrait" | "landscape" | "square" =
-              thumbnailAspect === "landscape" && (ct === "short_reel" || ct.includes("short") || ct.includes("reel"))
+              ct === "promo_video" && p.aspect_ratio
+                ? p.aspect_ratio === "9:16" ? "portrait" : p.aspect_ratio === "1:1" ? "square" : "landscape"
+                : thumbnailAspect === "landscape" && (ct === "short_reel" || ct.includes("short") || ct.includes("reel"))
                 ? "portrait"
                 : thumbnailAspect === "landscape" && ct === "long_video"
                 ? "landscape"
@@ -263,6 +275,8 @@ export function ProjectsSection({
                     style={p.style}
                     platform={p.platform}
                     thumbnailUrl={thumb}
+                    videoUrl={p.frame_url}
+                    note={ct === "promo_video" && !p.render_path ? "Video not saved. Open to make it again." : null}
                     status={(p as { status?: string | null }).status}
                     aspect={cardAspect}
                   />
