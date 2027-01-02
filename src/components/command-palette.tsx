@@ -14,7 +14,7 @@ import {
   Split, FolderKanban, Plus, LogOut,
   MessageCircle,
 } from "lucide-react";
-import { isHiddenPath } from "@/lib/hidden-features";
+import { isHiddenPath, isMenuHidden } from "@/lib/hidden-features";
 
 type Intent = {
   label: string;
@@ -121,7 +121,7 @@ export function CommandPalette() {
         <CommandSeparator />
 
         <CommandGroup heading="Navigate">
-          {NAV.filter((n) => !isHiddenPath(n.to)).map((n) => (
+          {NAV.filter((n) => !isMenuHidden(n.to, !!access?.isAdmin)).map((n) => (
             <CommandItem key={n.to + n.label} value={`go ${n.label} ${n.keywords ?? ""}`} onSelect={() => go(n.to)}>
               <n.icon className="mr-2 h-4 w-4" />
               <span>{n.label}</span>

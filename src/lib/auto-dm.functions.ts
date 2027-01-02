@@ -24,7 +24,11 @@ async function ownConnection(context: { supabase: any; userId: string }, id: str
   return data as { id: string; platform: string };
 }
 
-/** Is Auto DM live yet? (Meta app saved + webhook token set) and may this user use it. */
+/**
+ * Is Auto DM live yet, and may this user use it? Live needs the Meta app, the
+ * webhook token and AUTO_DM_LAUNCHED=true. The last one is set by hand after
+ * Meta App Review, because until then Meta refuses other people's accounts.
+ */
 export const getAutoDmStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -37,6 +41,7 @@ export const getAutoDmStatus = createServerFn({ method: "GET" })
     const metaApp = Boolean(cfg?.client_id && cfg?.client_secret_encrypted && cfg?.enabled);
     const verify = process.env.META_WEBHOOK_VERIFY_TOKEN;
     const webhookToken = Boolean(verify && verify.length >= 16);
+    const launched = process.env.AUTO_DM_LAUNCHED === "true";
     const { getUserTier } = await import("./plan-access.server");
     const { isAdmin } = await getUserTier(context.userId);
     let allowed = true;
@@ -45,7 +50,14 @@ export const getAutoDmStatus = createServerFn({ method: "GET" })
     } catch {
       allowed = false;
     }
-    return { live: metaApp && webhookToken, metaApp, webhookToken, allowed, isAdmin };
+    return {
+      live: metaApp && webhookToken && launched,
+      metaApp,
+      webhookToken,
+      launched,
+      allowed,
+      isAdmin,
+    };
   });
 
 /** Instagram / Facebook connections with their Auto DM state. */

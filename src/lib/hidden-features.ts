@@ -7,15 +7,26 @@
  *
  *   /marketplace  — no items to sell yet
  *   /agents       — thin wrapper over the same text AI as AI Strategy
- *   /series, /tools, /auto-dm — coming soon, nothing to use yet
+ *   /series, /tools — coming soon, nothing to use yet
  */
 export const HIDDEN_PATHS: readonly string[] = [
   "/marketplace",
   "/agents",
   "/series",
   "/tools",
-  "/auto-dm",
 ];
+
+/**
+ * Pages left out of the menus for users but still open by direct link, and
+ * always in the menus for admins. Auto DM is here until launch: admins set it
+ * up and test it, and a shared link shows everyone else the waitlist.
+ * At launch, remove "/auto-dm" here and its `soon` badge in app-shell.tsx.
+ */
+export const MENU_ADMIN_ONLY_PATHS: readonly string[] = ["/auto-dm"];
+
+export function isMenuHidden(path: string, isAdmin: boolean): boolean {
+  return isHiddenPath(path) || (!isAdmin && MENU_ADMIN_ONLY_PATHS.includes(path));
+}
 
 /**
  * Connected Accounts (/connections) shows in the sidebar only once an admin

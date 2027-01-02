@@ -302,6 +302,32 @@ export function ruleMatches(
   });
 }
 
+/**
+ * The one rule that answers an event. The most specific match wins: a rule for
+ * that post, then a keyword rule, then "any comment". Ties go to the oldest
+ * (rules arrive sorted by created_at).
+ */
+export function pickRule<R extends Pick<Rule, "trigger" | "keywords" | "match_mode" | "media_id">>(
+  rules: R[],
+  triggers: string[],
+  text: string,
+  mediaId?: string | null,
+): R | undefined {
+  const rank = (r: R) => (r.media_id ? 2 : 0) + (r.trigger === "any_comment" ? 0 : 1);
+  return rules
+    .filter((r) => triggers.includes(r.trigger) && ruleMatches(r, text, mediaId))
+    .sort((a, b) => rank(b) - rank(a))[0];
+}
+
+/**
+ * May the public "Sent you a DM" reply go out? Only once the DM for the same
+ * comment was really sent; wait while it is still on its way.
+ */
+export function publicReplyGate(dmStatus: string | null | undefined): "send" | "wait" | "skip" {
+  if (dmStatus === "sent") return "send";
+  return dmStatus === "queued" || dmStatus === "sending" ? "wait" : "skip";
+}
+
 function composeDm(rule: Rule): string {
   return rule.link_url ? `${rule.dm_text}\n\n${rule.link_url}` : rule.dm_text;
 }
@@ -420,7 +446,8 @@ export async function ingestEvents(events: Intake[]): Promise<string[]> {
       user_id: conn?.user_id ?? null,
       connection_id: conn?.id ?? null,
       kind: ev.kind,
-      payload: ev.payload,
+      // No account here uses Auto DM for this event: keep the id, not the content.
+      payload: conn ? ev.payload : {},
     });
     if (dupErr) {
       if (dupErr.code === "23505") continue; // already handled
@@ -484,9 +511,7 @@ async function processEvent(db: Db, ev: Intake, conn: Conn): Promise<string[]> {
       .order("created_at", { ascending: true }),
   );
   const triggers = ev.kind === "comment" ? ["comment_keyword", "any_comment"] : ["dm_keyword"];
-  const rule = ((rules ?? []) as Rule[]).find(
-    (r) => triggers.includes(r.trigger) && ruleMatches(r, ev.text, ev.mediaId),
-  );
+  const rule = pickRule((rules ?? []) as Rule[], triggers, ev.text, ev.mediaId);
   if (!rule) return [];
 
   // DM keyword replies: at most one per person per rule per hour (no reply loops / spam).
@@ -593,6 +618,31 @@ async function sendOne(db: Db, s: Send, planCache: Map<string, boolean>): Promis
       error: "Comment is older than 7 days; Meta no longer allows a reply.",
     });
     return "skipped";
+  }
+  if (s.kind === "public_reply") {
+    const { data: dm, error } = await db
+      .from("dm_sends")
+      .select("status")
+      .eq("connection_id", s.connection_id)
+      .eq("comment_id", s.comment_id)
+      .eq("kind", "private_reply")
+      .maybeSingle();
+    const gate = error ? "wait" : publicReplyGate(dm?.status);
+    if (gate === "wait") {
+      await finish(db, s.id, {
+        status: "queued",
+        attempts: s.attempts - 1, // waiting for the DM is not a failed attempt
+        next_attempt_at: new Date(Date.now() + 60_000).toISOString(),
+      });
+      return "deferred";
+    }
+    if (gate === "skip") {
+      await finish(db, s.id, {
+        status: "skipped",
+        error: "The DM wasn't sent, so the public reply was held back.",
+      });
+      return "skipped";
+    }
   }
   if (s.kind === "dm") {
     const { data: c } = await db

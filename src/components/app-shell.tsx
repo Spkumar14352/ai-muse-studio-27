@@ -24,7 +24,7 @@ import {
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { BrandLogo } from "@/components/brand-logo";
 import { getSupportChat } from "@/lib/support-chat.functions";
-import { isHiddenPath, CONNECTIONS_PATH } from "@/lib/hidden-features";
+import { isMenuHidden, CONNECTIONS_PATH } from "@/lib/hidden-features";
 import { useSocialPublishingAvailable } from "@/lib/use-social-publishing";
 import { PromptDialogHost } from "@/components/prompt-dialog";
 import { CelebrateHost } from "@/components/celebrate";
@@ -119,7 +119,7 @@ const SECTIONS: readonly NavSection[] = [
     label: "Publish",
     items: [
       { to: "/connections", label: "Connections", icon: Plug },
-      // Remove `soon` once Meta App Review is approved and Auto DM is live.
+      // Admins only for now (see MENU_ADMIN_ONLY_PATHS). Remove `soon` at launch.
       { to: "/auto-dm", label: "Auto DM", icon: MessageCircle, soon: true },
     ],
   },
@@ -229,7 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const socialAvailable = useSocialPublishingAvailable();
   const sections = SECTIONS.filter((s) => !s.adminOnly || access?.isAdmin).map((s) => ({
     ...s,
-    items: s.items.filter((n) => !isHiddenPath(n.to)
+    items: s.items.filter((n) => !isMenuHidden(n.to, !!access?.isAdmin)
       && (n.to !== CONNECTIONS_PATH || socialAvailable || access?.isAdmin)),
   }));
 

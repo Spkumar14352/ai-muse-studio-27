@@ -82,3 +82,11 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - Landing: free-video note, watermark and publishing answers corrected, coming-soon tools section removed.
 - No price, plan-limit, migration or data change.
 - Code review: 6 findings, all fixed (music allowed in the free video, WebM exports count as the free video, server renders need a video plan, library can't delete a picture Images uses, white behind transparent previews, clear message when voice runs out of credits). Evidence: typecheck, 181 tests, build, watermark and square checked in Chrome. Pending: signed-in run as a free user, SPK approval.
+
+## Auto DM pre-launch fixes (2027-01-02, branch fix/auto-dm-prelaunch)
+- `/auto-dm` opens again: admins see it in the menus; everyone else gets the waitlist page by direct link only. Creator/Pro locking is still enforced on the server.
+- Rule order: a rule for that post, then keyword, then any comment (was: oldest rule wins).
+- The public "Sent you a DM" reply goes out only after the DM was sent; it waits while the DM is queued and is skipped if the DM failed.
+- New `AUTO_DM_LAUNCHED=true` env var is needed to go live, so saving the Meta keys for testing can't open the page to users before App Review.
+- Privacy page describes Auto DM data. Webhook events are pruned every 5 minutes by the publish worker (30-day limit), and events for accounts not using Auto DM are stored without content.
+- No migration, price, plan or credit change. Pending: test with a real Meta app, SPK approval.

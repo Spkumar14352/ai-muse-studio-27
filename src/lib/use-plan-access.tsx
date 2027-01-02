@@ -140,10 +140,15 @@ export function UpgradeScreen({ label, required }: { label: string; required: Ti
 }
 
 /** Renders children, or the upgrade screen when the current path is locked. */
+// Auto DM does its own gating: waitlist before launch, plan lock after. The
+// server functions behind it still check the plan.
+const SELF_GATED_PATHS = ["/auto-dm"];
+
 export function PlanGate({ pathname, children }: { pathname: string; children: ReactNode }) {
   const { canPath } = usePlanAccess();
   const check = useMemo(() => canPath(pathname), [canPath, pathname]);
-  if (!check.allowed)
+  const selfGated = SELF_GATED_PATHS.includes(pathname.replace(/\/+$/, ""));
+  if (!check.allowed && !selfGated)
     return <UpgradeScreen label={check.feature.label} required={check.required} />;
   return <>{children}</>;
 }

@@ -25,6 +25,10 @@ export const Route = createFileRoute("/api/public/hooks/publish-scheduled")({
         }
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { runDuePublishJobs } = await import("@/lib/social-publish.server");
+        // The Auto DM worker only runs when something is queued; prune here too so
+        // stored webhook events are always deleted after 30 days.
+        const { pruneOldEvents } = await import("@/lib/auto-dm.server");
+        await pruneOldEvents().catch(() => undefined);
         try {
           const r = await runDuePublishJobs(supabaseAdmin);
           return Response.json({ ok: true, ...r });

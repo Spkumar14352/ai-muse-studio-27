@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkPath, trialAllows } from "@/lib/plan-access";
-import { isHiddenPath } from "@/lib/hidden-features";
+import { isHiddenPath, isMenuHidden } from "@/lib/hidden-features";
 import { hashWebhookSecret } from "@/lib/agents/webhook-secret";
 
 const state = { plan: "free", admin: false, used: false, rpc: [] as unknown[] };
@@ -93,8 +93,13 @@ describe("server guards", () => {
       expect(costs).toContain(c);
   });
   it("hides unfinished pages and stores only a hash of the webhook secret", async () => {
-    for (const p of ["/series", "/tools", "/auto-dm"]) expect(isHiddenPath(p)).toBe(true);
+    for (const p of ["/series", "/tools"]) expect(isHiddenPath(p)).toBe(true);
     expect(isHiddenPath("/seo")).toBe(false);
+    // Auto DM: open by link (waitlist), in the menus for admins only.
+    expect(isHiddenPath("/auto-dm")).toBe(false);
+    expect(isMenuHidden("/auto-dm", false)).toBe(true);
+    expect(isMenuHidden("/auto-dm", true)).toBe(false);
+    expect(isMenuHidden("/series", true)).toBe(true);
     expect(await hashWebhookSecret("abc")).toMatch(/^sha256:ba7816bf/);
   });
 });
