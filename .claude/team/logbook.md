@@ -6,6 +6,10 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 2026-11-27 | feature | Auto DM: Instagram/Facebook comment-to-DM + DM keyword replies (Meta webhook, send queue, rules UI, Creator+ gate, "Coming soon" until Meta keys) | feature/auto-dm | review + PR | merge to main; run migration 20261127150000_auto_dm on production; set META_WEBHOOK_VERIFY_TOKEN; Meta App Review
 2026-11-27 | feature | ProdXStore Phase 2: HQ gets a Store section (sales, orders, products, reviews, messages, subscribers, offer banner) + All-revenue strip; pxs_* migrations and checkout edge functions recorded in repo; webhook skips CreatorFlow payments | feature/hq-store | PR | merge to main (deploys hq.prodxstore.com); then admin.prodxstore.com redirects to hq
 
+## HQ View button for unlisted products (2026-12-31)
+- UI only, `hq/`: View opened a "We couldn't find that product" page for products not shown on prodxstore.com. It is now disabled there and says why, and the save message no longer claims an unlisted product is live.
+- Evidence: hq build passes, 120/120 hq tests, Products page checked with sample data. Pending: code review. Deploys were rate limited by Vercel on 31 Dec; merging this deploys #119 too.
+
 ## HQ shows the real store products (2026-12-31)
 - UI only, `hq/`: the overview list and product selector came from four fixed names, two of which (Shubhodayam, ProdX Split) aren't store products. They now read `pxs_products`, the table prodxstore.com reads, and mark each product as on the website, not on the website or switched off. Marketing pages keep the brief-based list. No product data was changed.
 - Evidence: hq build passes, 120/120 hq tests, desktop and phone screens checked with sample figures. Pending: owner check with live data, code review.

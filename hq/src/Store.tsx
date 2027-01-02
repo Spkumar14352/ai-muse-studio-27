@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { supabase } from "./supabase";
 import { confirmDialog } from "./confirm";
 import { ago, count, rupees } from "./format";
-import type { SalesFilter } from "./product-scope";
+import { onWebsite, type SalesFilter } from "./product-scope";
 import { Icon, type IconName } from "./icons";
 import { listingAction, releaseMode, RELEASE_MODES } from "./release-lifecycle.mjs";
 
@@ -498,18 +498,19 @@ function Products({ d, reload, say, onCatalogChange }: Ctx) {
             <td className="muted small">{p.coming_soon ? RELEASE_MODES[releaseMode(p) as keyof typeof RELEASE_MODES] : p.external_checkout_url ? "Own page" : p.currency === "INR" ? (p.sales_enabled === false ? "Sales disabled" : "Razorpay") : "—"}</td>
             <td className="row-actions">
               {buyLink(p) && <button onClick={() => void copy(buyLink(p)!, say)}><Icon name="copy" size={14} />Copy public action</button>}
-              <a className="btn" href={`${STORE_BASE}/product/${p.slug}`} target="_blank" rel="noreferrer"><Icon name="view" size={14} />View</a>
+              {onWebsite(p) ? <a className="btn" href={`${STORE_BASE}/product/${p.slug}`} target="_blank" rel="noreferrer"><Icon name="view" size={14} />View</a>
+                : <button disabled title={p.is_active ? "Not on prodxstore.com. Edit it and tick “Show on prodxstore.com”." : "Switched off. Edit it and tick “Live” and “Show on prodxstore.com”."}><Icon name="view" size={14} />View</button>}
               <button onClick={() => setEditing(p)}><Icon name="edit" size={14} />Edit</button>
             </td>
           </tr>))}
         </tbody></table></div>
       {editing && <ProductEditor p={editing} all={d.products} onClose={() => setEditing(null)}
-        onSaved={async () => { setEditing(null); await reload(); onCatalogChange?.(); say("Saved — storefront catalogue updated"); }} />}
+        onSaved={async (listed) => { setEditing(null); await reload(); onCatalogChange?.(); say(listed ? "Saved. It’s on prodxstore.com." : "Saved. It’s not shown on prodxstore.com."); }} />}
     </Card>
   );
 }
 
-function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all: Product[]; onClose: () => void; onSaved: () => Promise<void> }) {
+function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all: Product[]; onClose: () => void; onSaved: (listed: boolean) => Promise<void> }) {
   const managed = !!p.id && !!p.coming_soon && Object.values(RELEASE_MODES).includes(p.cta_text ?? "");
   const r = (v: number | null | undefined) => (v ? String(v / 100) : "");
   const local = (iso: string | null | undefined) => iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
@@ -570,7 +571,7 @@ function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all:
     setBusy(false);
     if(!error&&!data)return setErr("Listing changed. Cancel and refresh before saving.");
     if (error) return setErr(error.code === "23505" ? "That URL slug is already used by another product." : error.message);
-    await onSaved();
+    await onSaved(f.is_active && f.show_in_store);
   };
 
   const T = ({ label, k, ...rest }: { label: string; k: keyof typeof f } & InputHTMLAttributes<HTMLInputElement>) =>
