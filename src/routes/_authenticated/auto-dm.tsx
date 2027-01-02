@@ -1,6 +1,7 @@
-// Auto DM — comment-to-DM and DM keyword replies for Instagram and Facebook Pages.
-// Shows a "Coming soon" board to users until the Meta app and webhook token are
-// set up and AUTO_DM_LAUNCHED=true (admins always see the full page plus a setup checklist).
+// Auto DM — comment-to-DM and DM keyword replies for Instagram and Facebook Pages,
+// and automatic public comment replies for YouTube (which has no DMs).
+// Shows a "Coming soon" board to users until a platform is ready and
+// AUTO_DM_LAUNCHED=true (admins always see the full page plus a setup checklist).
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -20,11 +21,13 @@ import {
   Plus,
   Send,
   Trash2,
+  Youtube,
   Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import {
@@ -59,11 +62,21 @@ export const Route = createFileRoute("/_authenticated/auto-dm")({
 
 type Account = Awaited<ReturnType<typeof listDmAccounts>>[number];
 type Rule = Awaited<ReturnType<typeof listDmRules>>[number];
+type Platform = Account["platform"];
+const PLATFORMS: Array<{ id: Platform; name: string; connect: string }> = [
+  { id: "instagram", name: "Instagram", connect: "Connect Instagram" },
+  { id: "facebook", name: "Facebook", connect: "Connect Facebook Page" },
+  { id: "youtube", name: "YouTube", connect: "Connect YouTube" },
+];
+const PLATFORM_NAME = Object.fromEntries(PLATFORMS.map((p) => [p.id, p.name])) as Record<
+  Platform,
+  string
+>;
 
 const TRIGGER_LABEL: Record<Rule["trigger"], string> = {
-  comment_keyword: "Comment with keyword → DM",
-  any_comment: "Any comment → DM",
-  dm_keyword: "DM with keyword → reply",
+  comment_keyword: "Comment with keyword",
+  any_comment: "Any comment",
+  dm_keyword: "DM with keyword (Instagram, Facebook)",
 };
 const KIND_LABEL = {
   private_reply: "Comment → DM",
@@ -71,7 +84,13 @@ const KIND_LABEL = {
   public_reply: "Public reply",
 } as const;
 const PlatformIcon = ({ p, className }: { p: string; className?: string }) =>
-  p === "instagram" ? <Instagram className={className} /> : <Facebook className={className} />;
+  p === "instagram" ? (
+    <Instagram className={className} />
+  ) : p === "youtube" ? (
+    <Youtube className={className} />
+  ) : (
+    <Facebook className={className} />
+  );
 
 const HOW = [
   {
@@ -82,7 +101,7 @@ const HOW = [
   {
     icon: Zap,
     title: "CreatorFlow replies instantly",
-    text: "A private DM with your message and link, within seconds.",
+    text: "A private DM with your link on Instagram and Facebook. On YouTube, a public reply within about 5 minutes.",
   },
   {
     icon: MessageSquareReply,
@@ -91,8 +110,8 @@ const HOW = [
   },
   {
     icon: Check,
-    title: "Inside Meta's rules",
-    text: "Official API only: one DM per comment, 24-hour window, STOP to opt out.",
+    title: "Inside each platform's rules",
+    text: "Official APIs only: one reply per comment, daily limits, and STOP to opt out of DMs.",
   },
 ];
 
@@ -123,12 +142,13 @@ function AutoDmPage() {
       <Header />
       {!status.live && (
         <AdminSetup
+          googleApp={status.googleApp}
           metaApp={status.metaApp}
           webhookToken={status.webhookToken}
           launched={status.launched}
         />
       )}
-      <Workspace />
+      <Workspace platforms={status.platforms} />
     </div>
   );
 }
@@ -145,8 +165,8 @@ function Header({ soon = false }: { soon?: boolean }) {
         Auto <span className="gradient-text">DM</span>
       </h1>
       <p className="text-muted-foreground max-w-2xl">
-        When someone comments a keyword on your Instagram or Facebook post, CreatorFlow sends them a
-        DM with your link — automatically. Also replies to DMs that contain a keyword. Creator plan
+        When someone comments a keyword, CreatorFlow answers with your link automatically: a private
+        DM on Instagram and Facebook, and a public reply on YouTube, which has no DMs. Creator plan
         and above.
       </p>
     </div>
@@ -216,10 +236,12 @@ function Locked() {
 }
 
 function AdminSetup({
+  googleApp,
   metaApp,
   webhookToken,
   launched,
 }: {
+  googleApp: boolean;
   metaApp: boolean;
   webhookToken: boolean;
   launched: boolean;
@@ -227,9 +249,9 @@ function AdminSetup({
   const Item = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => (
     <li className="flex items-start gap-2">
       {ok ? (
-        <Check className="w-4 h-4 text-emerald-400 mt-0.5" />
+        <Check className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
       ) : (
-        <AlertCircle className="w-4 h-4 text-amber-400 mt-0.5" />
+        <AlertCircle className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
       )}
       <span>{children}</span>
     </li>
@@ -238,8 +260,16 @@ function AdminSetup({
     <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3 text-sm">
       <div className="font-semibold">Admin: users see “Coming soon” until these are done</div>
       <ul className="space-y-2">
+        <Item ok={googleApp}>
+          YouTube: Google app saved and enabled in{" "}
+          <Link to="/admin/integrations" className="underline">
+            Admin → Social Publishing
+          </Link>
+          . In Google Cloud, add the <code>youtube.force-ssl</code> scope to the consent screen and
+          submit it for verification before launch.
+        </Item>
         <Item ok={metaApp}>
-          Meta app ID + secret saved and enabled in{" "}
+          Instagram and Facebook: Meta app ID + secret saved and enabled in{" "}
           <Link to="/admin/integrations" className="underline">
             Admin → Social Publishing
           </Link>
@@ -258,7 +288,8 @@ function AdminSetup({
           pages_messaging, pages_manage_metadata, pages_manage_engagement.
         </Item>
         <Item ok={launched}>
-          After App Review is approved: <code>AUTO_DM_LAUNCHED=true</code> in Vercel, then redeploy.
+          After Google verification (YouTube) or Meta App Review (Instagram, Facebook):{" "}
+          <code>AUTO_DM_LAUNCHED=true</code> in Vercel, then redeploy.
         </Item>
       </ul>
       <p className="text-muted-foreground">
@@ -268,7 +299,7 @@ function AdminSetup({
   );
 }
 
-function Workspace() {
+function Workspace({ platforms }: { platforms: Record<Platform, boolean> }) {
   const qc = useQueryClient();
   const accountsFn = useServerFn(listDmAccounts);
   const rulesFn = useServerFn(listDmRules);
@@ -288,8 +319,9 @@ function Workspace() {
   });
   const [editing, setEditing] = useState<Partial<Rule> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [consentFor, setConsentFor] = useState<Account | null>(null);
 
-  async function connect(platform: "instagram" | "facebook") {
+  async function connect(platform: Platform) {
     setBusy(platform);
     try {
       const { url } = await start({ data: { platform, purpose: "dm" } });
@@ -299,10 +331,14 @@ function Workspace() {
       setBusy(null);
     }
   }
-  async function toggle(a: Account, on: boolean) {
+  async function toggle(a: Account, on: boolean, consent = false) {
+    if (on && a.platform === "youtube" && !consent) {
+      setConsentFor(a);
+      return;
+    }
     setBusy(a.id);
     try {
-      await enableFn({ data: { connectionId: a.id, enabled: on } });
+      await enableFn({ data: { connectionId: a.id, enabled: on, consent } });
       toast.success(on ? `Auto DM on for ${a.label}` : `Auto DM off for ${a.label}`);
       qc.invalidateQueries({ queryKey: ["dm-accounts"] });
     } catch (e) {
@@ -315,7 +351,7 @@ function Workspace() {
     if (
       !(await confirmDialog({
         title: `Delete “${r.name}”?`,
-        description: "Comments that match it will no longer get a DM.",
+        description: "Comments that match it will no longer get an answer.",
       }))
     )
       return;
@@ -329,32 +365,27 @@ function Workspace() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Accounts</h2>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              disabled={!!busy}
-              onClick={() => connect("instagram")}
-            >
-              <Instagram className="w-4 h-4" /> Connect Instagram
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              disabled={!!busy}
-              onClick={() => connect("facebook")}
-            >
-              <Facebook className="w-4 h-4" /> Connect Facebook Page
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            {PLATFORMS.map((p) => (
+              <Button
+                key={p.id}
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                disabled={!!busy || !platforms[p.id]}
+                onClick={() => connect(p.id)}
+              >
+                <PlatformIcon p={p.id} className="w-4 h-4" /> {p.connect}
+                {!platforms[p.id] && <span className="text-xs opacity-70">(soon)</span>}
+              </Button>
+            ))}
           </div>
         </div>
         {isLoading ? null : accounts.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Connect an Instagram Business/Creator account (linked to a Facebook Page) or a Facebook
-            Page. In the Instagram app, also turn on Settings → Messages → Connected tools → Allow
-            access to messages.
+            Connect a YouTube channel, a Facebook Page, or an Instagram Business/Creator account
+            linked to a Facebook Page. For Instagram, in the Instagram app, also turn on Settings →
+            Messages → Connected tools → Allow access to messages.
           </p>
         ) : (
           <ul className="grid md:grid-cols-2 gap-3">
@@ -528,11 +559,47 @@ function Workspace() {
         )}
       </section>
 
+      {consentFor && (
+        <Dialog open onOpenChange={(o) => !o && setConsentFor(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Turn on automatic YouTube replies?</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2 text-sm text-muted-foreground">
+              <p>
+                CreatorFlow will post <b>public replies on YouTube as {consentFor.label}</b> when a
+                new comment on your videos matches a rule you wrote. Everyone can see them.
+              </p>
+              <p>
+                New comments are checked about every 5 minutes, with up to 100 replies a day per
+                channel and a shared daily limit across CreatorFlow. You can turn this off at any
+                time.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setConsentFor(null)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => {
+                  const a = consentFor;
+                  setConsentFor(null);
+                  void toggle(a, true, true);
+                }}
+              >
+                I agree, turn on
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
       {editing && (
         <RuleDialog
           initial={editing}
           accounts={accounts}
           onClose={() => setEditing(null)}
+          onPartial={() => qc.invalidateQueries({ queryKey: ["dm-rules"] })}
           onSaved={() => {
             setEditing(null);
             qc.invalidateQueries({ queryKey: ["dm-rules"] });
@@ -547,16 +614,25 @@ function RuleDialog({
   initial,
   accounts,
   onClose,
+  onPartial,
   onSaved,
 }: {
   initial: Partial<Rule>;
   accounts: Account[];
   onClose: () => void;
+  onPartial: () => void;
   onSaved: () => void;
 }) {
   const save = useServerFn(saveDmRule);
   const mediaFn = useServerFn(listDmMedia);
-  const [connectionId, setConnectionId] = useState(initial.connection_id ?? accounts[0]?.id ?? "");
+  // A new rule can be saved for several accounts at once; each gets its own copy.
+  const [accountIds, setAccountIds] = useState<string[]>(
+    initial.connection_id ? [initial.connection_id] : [],
+  );
+  const chosen = accounts.filter((a) => accountIds.includes(a.id));
+  const connectionId = accountIds.length === 1 ? accountIds[0] : "";
+  const hasYouTube = chosen.some((a) => a.platform === "youtube");
+  const onlyYouTube = hasYouTube && chosen.every((a) => a.platform === "youtube");
   const [name, setName] = useState(initial.name ?? "");
   const [trigger, setTrigger] = useState<Rule["trigger"]>(initial.trigger ?? "comment_keyword");
   const [keywords, setKeywords] = useState((initial.keywords ?? []).join(", "));
@@ -568,6 +644,16 @@ function RuleDialog({
   const [active, setActive] = useState(initial.active ?? true);
   const [saving, setSaving] = useState(false);
   const isComment = trigger !== "dm_keyword";
+  function pick(id: string, on: boolean) {
+    setMediaId("");
+    const next = initial.id ? [id] : on ? [...accountIds, id] : accountIds.filter((x) => x !== id);
+    setAccountIds(next);
+    if (
+      trigger === "dm_keyword" &&
+      accounts.some((a) => next.includes(a.id) && a.platform === "youtube")
+    )
+      setTrigger("comment_keyword");
+  }
 
   const { data: media = [], isFetching: mediaLoading } = useQuery({
     queryKey: ["dm-media", connectionId],
@@ -578,40 +664,60 @@ function RuleDialog({
 
   async function submit() {
     setSaving(true);
-    try {
-      await save({
-        data: {
-          id: initial.id,
-          connectionId,
-          name: name || "Untitled rule",
-          trigger,
-          mediaId: isComment ? mediaId || null : null,
-          keywords: keywords
-            .split(",")
-            .map((k) => k.trim())
-            .filter(Boolean),
-          matchMode,
-          dmText,
-          linkUrl: linkUrl || null,
-          publicReplies: isComment
-            ? publicReplies
-                .split("\n")
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : [],
-          active,
-        },
-      });
-      toast.success("Rule saved");
-      onSaved();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Couldn't save";
-      toast.error(
-        msg.includes("[") ? "Check the fields: keywords, message and link (https://)." : msg,
-      );
-    } finally {
-      setSaving(false);
+    const failed: string[] = [];
+    let reason = "";
+    for (const a of chosen) {
+      try {
+        await save({ data: ruleFor(a.id) });
+      } catch (e) {
+        failed.push(a.id);
+        const msg = e instanceof Error ? e.message : "Couldn't save";
+        reason = msg.includes("[")
+          ? "Check the fields: keywords, message and link (https://)."
+          : msg;
+      }
     }
+    setSaving(false);
+    if (failed.length === 0) {
+      toast.success(chosen.length > 1 ? `Rule saved for ${chosen.length} accounts` : "Rule saved");
+      onSaved();
+      return;
+    }
+    // Keep only the failed accounts ticked, so trying again makes no duplicates.
+    setAccountIds(failed);
+    toast.error(
+      failed.length < chosen.length ? `Saved for some accounts, not all. ${reason}` : reason,
+    );
+    if (failed.length < chosen.length) onPartial();
+  }
+
+  const isYouTubeAccount = (id: string) =>
+    accounts.some((a) => a.id === id && a.platform === "youtube");
+
+  function ruleFor(connectionId: string) {
+    return {
+      id: initial.id,
+      connectionId,
+      name: name || "Untitled rule",
+      trigger,
+      mediaId: isComment ? mediaId || null : null,
+      keywords: keywords
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean),
+      matchMode,
+      dmText,
+      linkUrl: linkUrl || null,
+      // “Sent you a DM” lines make no sense on YouTube, so a mixed rule leaves them out there.
+      publicReplies:
+        isComment && (onlyYouTube || !isYouTubeAccount(connectionId))
+          ? publicReplies
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [],
+      active,
+    };
   }
 
   const select = "w-full rounded-md border border-border bg-background px-3 py-2 text-sm";
@@ -633,22 +739,20 @@ function RuleDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="r-acc">Account</Label>
-            <select
-              id="r-acc"
-              className={select}
-              value={connectionId}
-              onChange={(e) => {
-                setConnectionId(e.target.value);
-                setMediaId("");
-              }}
-            >
+            <Label>{initial.id ? "Account" : "Accounts (pick one or more)"}</Label>
+            <div className="space-y-2">
               {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.platform === "instagram" ? "Instagram" : "Facebook"} · {a.label}
-                </option>
+                <label key={a.id} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={accountIds.includes(a.id)}
+                    disabled={!!initial.id}
+                    onCheckedChange={(v) => pick(a.id, v === true)}
+                  />
+                  <PlatformIcon p={a.platform} className="w-4 h-4" />
+                  {PLATFORM_NAME[a.platform]} · {a.label}
+                </label>
               ))}
-            </select>
+            </div>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="r-trig">When</Label>
@@ -658,11 +762,13 @@ function RuleDialog({
               value={trigger}
               onChange={(e) => setTrigger(e.target.value as Rule["trigger"])}
             >
-              {Object.entries(TRIGGER_LABEL).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
+              {Object.entries(TRIGGER_LABEL)
+                .filter(([v]) => v !== "dm_keyword" || !hasYouTube)
+                .map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
             </select>
           </div>
           {trigger !== "any_comment" && (
@@ -690,16 +796,16 @@ function RuleDialog({
               </div>
             </div>
           )}
-          {isComment && (
+          {isComment && connectionId && (
             <div className="space-y-1.5">
-              <Label htmlFor="r-media">Post</Label>
+              <Label htmlFor="r-media">{onlyYouTube ? "Video" : "Post"}</Label>
               <select
                 id="r-media"
                 className={select}
                 value={mediaId}
                 onChange={(e) => setMediaId(e.target.value)}
               >
-                <option value="">All posts and reels</option>
+                <option value="">{onlyYouTube ? "All videos" : "All posts and reels"}</option>
                 {mediaId && !media.some((m) => m.id === mediaId) && (
                   <option value={mediaId}>Selected post</option>
                 )}
@@ -715,7 +821,13 @@ function RuleDialog({
             </div>
           )}
           <div className="space-y-1.5">
-            <Label htmlFor="r-dm">DM message</Label>
+            <Label htmlFor="r-dm">
+              {onlyYouTube
+                ? "Public reply"
+                : hasYouTube
+                  ? "Message (DM, or public reply on YouTube)"
+                  : "DM message"}
+            </Label>
             <Textarea
               id="r-dm"
               value={dmText}
@@ -733,11 +845,19 @@ function RuleDialog({
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="https://…"
             />
+            {hasYouTube && (
+              <p className="text-xs text-muted-foreground">
+                On YouTube Shorts, links in comments can't be clicked. Ask viewers to open the link
+                on your channel profile instead.
+              </p>
+            )}
           </div>
           {isComment && (
             <div className="space-y-1.5">
               <Label htmlFor="r-pub">
-                Public reply under the comment (optional, one per line — one is picked at random)
+                {onlyYouTube
+                  ? "Other ways to say it (optional, one per line). Varied replies look less like spam."
+                  : `Public reply under the comment${hasYouTube ? " on Instagram and Facebook" : ""} (optional, one per line; one is picked at random)`}
               </Label>
               <Textarea
                 id="r-pub"
@@ -759,7 +879,7 @@ function RuleDialog({
           </Button>
           <Button
             onClick={submit}
-            disabled={saving || !dmText.trim() || !connectionId}
+            disabled={saving || !dmText.trim() || chosen.length === 0}
             className="gap-1.5"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}{" "}

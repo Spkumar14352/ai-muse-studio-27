@@ -154,6 +154,11 @@ async function loadConnection(admin: Admin, userId: string, platform: PlatformId
   };
 }
 
+/** Fresh access token for one of this user's YouTube channels (used by Auto DM). */
+export async function youtubeAccessToken(admin: Admin, userId: string, connectionId: string): Promise<string> {
+  return (await loadConnection(admin, userId, "youtube", connectionId)).accessToken;
+}
+
 // ───────────────────────────── LinkedIn ─────────────────────────────
 
 /** LinkedIn versions live ~12 months; use the month two months back. */

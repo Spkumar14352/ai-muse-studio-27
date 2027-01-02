@@ -1,4 +1,5 @@
-// Auto DM engine (server only): Meta webhook handling, rule matching, and the
+// Auto DM engine (server only). YouTube has no DMs or comment webhooks: see
+// auto-dm-youtube.server.ts for polling and public replies. Meta webhook handling, rule matching, and the
 // send queue. Instagram is reached through its linked Facebook Page (Messenger
 // Platform), so both platforms use Page access tokens on graph.facebook.com.
 //
@@ -19,8 +20,9 @@ const DM_WINDOW_MS = DAY;
 const HOURLY_CAP: Record<string, number> = { private_reply: 700, dm: 180, public_reply: 180 };
 const MAX_ATTEMPTS = 3;
 
-/** Extra Meta scopes needed for Auto DM (requested only when connecting from the Auto DM page). */
-export const DM_SCOPES: Record<"instagram" | "facebook", string[]> = {
+/** Extra scopes needed for Auto DM (requested only when connecting from the Auto DM page). */
+export const DM_SCOPES: Record<"instagram" | "facebook" | "youtube", string[]> = {
+  youtube: ["https://www.googleapis.com/auth/youtube.force-ssl"],
   instagram: [
     "instagram_basic",
     "instagram_manage_messages",
@@ -41,7 +43,7 @@ export const DM_SCOPES: Record<"instagram" | "facebook", string[]> = {
 };
 
 export function hasDmScopes(platform: string, scopes: string[] | null | undefined): boolean {
-  if (platform !== "instagram" && platform !== "facebook") return false;
+  if (platform !== "instagram" && platform !== "facebook" && platform !== "youtube") return false;
   const have = new Set(scopes ?? []);
   return DM_SCOPES[platform].every((s) => have.has(s));
 }
@@ -97,7 +99,7 @@ export function verifyMetaSignature(
 
 // ── Tokens ─────────────────────────────────────────────────────────────
 
-type Conn = {
+export type Conn = {
   id: string;
   user_id: string;
   platform: string;
@@ -231,6 +233,8 @@ export async function setPageSubscription(conn: Conn, on: boolean): Promise<void
 export async function listRecentMedia(
   conn: Conn,
 ): Promise<Array<{ id: string; caption: string; thumb?: string; permalink?: string }>> {
+  if (conn.platform === "youtube")
+    return (await import("./auto-dm-youtube.server")).listYouTubeVideos(conn);
   const { pageId, pageToken } = await pageTokenFor(conn);
   if (conn.platform === "instagram") {
     const j = await graphJson(
@@ -334,9 +338,9 @@ function composeDm(rule: Rule): string {
 
 // ── Webhook intake ─────────────────────────────────────────────────────
 
-type Intake = {
+export type Intake = {
   kind: "comment" | "message";
-  platform: "instagram" | "facebook";
+  platform: "instagram" | "facebook" | "youtube";
   accountId: string; // IG account id / Page id the event is for
   eventKey: string; // comment id / message mid
   fromId: string;
@@ -471,22 +475,26 @@ function must<T extends { error: { message: string; code?: string } | null }>(r:
 }
 
 async function processEvent(db: Db, ev: Intake, conn: Conn): Promise<string[]> {
-  const { data: contact } = must(
-    await db
-      .from("dm_contacts")
-      .upsert(
-        {
-          user_id: conn.user_id,
-          connection_id: conn.id,
-          platform_user_id: ev.fromId,
-          ...(ev.fromName ? { username: ev.fromName } : {}),
-          ...(ev.kind === "message" ? { last_inbound_at: new Date(ev.at).toISOString() } : {}),
-        },
-        { onConflict: "connection_id,platform_user_id" },
-      )
-      .select("id, opted_out")
-      .maybeSingle(),
-  );
+  const isYouTube = ev.platform === "youtube";
+  // YouTube viewers can't message or opt out here, so no contact is stored.
+  const { data: contact } = isYouTube
+    ? { data: null }
+    : must(
+        await db
+          .from("dm_contacts")
+          .upsert(
+            {
+              user_id: conn.user_id,
+              connection_id: conn.id,
+              platform_user_id: ev.fromId,
+              ...(ev.fromName ? { username: ev.fromName } : {}),
+              ...(ev.kind === "message" ? { last_inbound_at: new Date(ev.at).toISOString() } : {}),
+            },
+            { onConflict: "connection_id,platform_user_id" },
+          )
+          .select("id, opted_out")
+          .maybeSingle(),
+      );
 
   if (ev.kind === "message" && /^\s*(stop|unsubscribe)\s*$/i.test(ev.text)) {
     must(
@@ -514,6 +522,20 @@ async function processEvent(db: Db, ev: Intake, conn: Conn): Promise<string[]> {
   const rule = pickRule((rules ?? []) as Rule[], triggers, ev.text, ev.mediaId);
   if (!rule) return [];
 
+  // YouTube: one reply per viewer per rule per day, however often they comment.
+  if (isYouTube) {
+    const { count } = must(
+      await db
+        .from("dm_sends")
+        .select("id", { count: "exact", head: true })
+        .eq("connection_id", conn.id)
+        .eq("rule_id", rule.id)
+        .eq("recipient_id", ev.fromId)
+        .gte("created_at", new Date(Date.now() - DAY).toISOString()),
+    );
+    if ((count ?? 0) > 0) return [];
+  }
+
   // DM keyword replies: at most one per person per rule per hour (no reply loops / spam).
   if (ev.kind === "message") {
     const { count } = must(
@@ -539,7 +561,19 @@ async function processEvent(db: Db, ev: Intake, conn: Conn): Promise<string[]> {
     source_at: new Date(ev.at).toISOString(),
   };
   const rows: any[] = [];
-  if (ev.kind === "comment") {
+  if (isYouTube) {
+    // The reply itself is public and carries the link; extra lines are variations of it.
+    const texts = [rule.dm_text, ...(rule.public_replies ?? [])]
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const dm_text = texts[Math.floor(Math.random() * texts.length)];
+    rows.push({
+      ...base,
+      kind: "public_reply",
+      comment_id: commentId,
+      text: composeDm({ ...rule, dm_text }),
+    });
+  } else if (ev.kind === "comment") {
     rows.push({ ...base, kind: "private_reply", comment_id: commentId, text: composeDm(rule) });
     const replies = (rule.public_replies ?? []).map((t) => t.trim()).filter(Boolean);
     if (replies.length > 0) {
@@ -567,7 +601,7 @@ async function processEvent(db: Db, ev: Intake, conn: Conn): Promise<string[]> {
 
 // ── Sending ────────────────────────────────────────────────────────────
 
-type Send = {
+export type Send = {
   id: string;
   user_id: string;
   connection_id: string;
@@ -581,7 +615,7 @@ type Send = {
 
 const PERMANENT_CODES = new Set([10, 100, 190, 200, 230, 551, 2018, 2534022]);
 
-async function planAllows(userId: string, cache: Map<string, boolean>): Promise<boolean> {
+export async function planAllows(userId: string, cache: Map<string, boolean>): Promise<boolean> {
   if (cache.has(userId)) return cache.get(userId)!;
   const { assertFeature } = await import("./plan-access.server");
   let ok = true;
@@ -615,9 +649,15 @@ async function sendOne(db: Db, s: Send, planCache: Map<string, boolean>): Promis
   if ((s.kind === "private_reply" || s.kind === "public_reply") && age > PRIVATE_REPLY_WINDOW_MS) {
     await finish(db, s.id, {
       status: "skipped",
-      error: "Comment is older than 7 days; Meta no longer allows a reply.",
+      error: "Comment is older than 7 days, so it no longer gets a reply.",
     });
     return "skipped";
+  }
+  if (conn.platform === "youtube") {
+    const { sendYouTubeReply } = await import("./auto-dm-youtube.server");
+    const r = await sendYouTubeReply(db, conn, s);
+    await finish(db, s.id, r.fields);
+    return r.result;
   }
   if (s.kind === "public_reply") {
     const { data: dm, error } = await db

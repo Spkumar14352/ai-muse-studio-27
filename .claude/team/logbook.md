@@ -90,3 +90,12 @@ Format: `YYYY-MM-DD | type | summary | branch/PR | status | pending approvals`
 - New `AUTO_DM_LAUNCHED=true` env var is needed to go live, so saving the Meta keys for testing can't open the page to users before App Review.
 - Privacy page describes Auto DM data. Webhook events are pruned every 5 minutes by the publish worker (30-day limit), and events for accounts not using Auto DM are stored without content.
 - No migration, price, plan or credit change. Pending: test with a real Meta app, SPK approval.
+
+## Auto DM on YouTube (2027-01-02, branch feature/auto-dm-youtube)
+- YouTube channels join Auto DM. No DMs exist there, so a matching comment gets a public reply with the link. New comments are checked about every 5 minutes.
+- One new rule can be saved for several accounts (Instagram, Facebook, YouTube) at once.
+- Needs the extra Google permission `youtube.force-ssl`, asked for only from Auto DM. The owner must agree before replies switch on, and the channel is checked to be theirs.
+- Caps: 100 replies a day per channel, 150 across the app (`YOUTUBE_DAILY_REPLIES`), because Google allows 10,000 units a day and a reply costs 50.
+- Before launch, the Auto DM server functions now refuse non-admins, not just the page.
+- Correction: the 30-day deletion added earlier today did not run while the app was idle, because the publish worker is only called when a post is due. It now runs in the database.
+- Needs migration `20270102090000_auto_dm_youtube.sql`: not applied, needs SPK approval. No price, plan or credit change.
