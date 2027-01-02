@@ -88,7 +88,7 @@ function Authed({ session }: { session: Session }) {
     setLoading(true);
     const [metrics, products] = await Promise.all([
       supabase.rpc("hq_metrics", { p_days: days }),
-      supabase.from("pxs_products").select("id,name,slug,is_active,show_in_store,coming_soon,category,landing_url,external_checkout_url,currency").order("display_order"),
+      supabase.from("pxs_products").select("id,name,slug,is_active,show_in_store,coming_soon,category,landing_url,external_checkout_url,currency,cta_text,sales_enabled,updated_at,featured").order("display_order"),
     ]);
     setLoading(false);
     setCatalogError(products.error?.message ?? null);
@@ -243,13 +243,13 @@ function Authed({ session }: { session: Session }) {
         {catalogError && <div className="alert">Catalogue unavailable: {catalogError} <button className="link" onClick={refresh}>Try again</button></div>}
         {error && <div className="alert">Couldn't load the CreatorFlow AI numbers: {error.text} <button className="link" onClick={refresh}>Try again</button></div>}
         <Suspense fallback={<Skeleton />}>
-          {at === "commerce/registry" && <ProductCenter store={store} error={catalogError} setScope={setScope} go={go} />}
+          {at === "commerce/registry" && <ProductCenter store={store} error={catalogError} setScope={setScope} go={go} refresh={refresh} />}
           {at === "overview/executive" && <Executive key={scope} scope={scope} m={m} metricsFailed={!!error} ops={ops} days={days} product={product} setScope={setScope} filter={filter} store={catalogError ? null : store} name={firstName} go={go} refreshed={refreshed} />}
           {at === "overview/summary" && <Summary m={m} />}
           {at === "commerce/revenue" && (filter.kind === "unavailable" ? <ScopeUnavailable reason={filter.reason} reset={() => setScope("all")} /> : <Portfolio key={scope} filter={filter} />)}
           {storeTab && (scoped && scope !== "all" && (storeTab === "products" ? !product || !!catalogError : filter.kind !== "product")
             ? <ScopeUnavailable reason={storeTab === "products" ? "No verified store listing for this selection." : filter.kind === "unavailable" ? filter.reason : "This page shows store checkout only. See the app's business ledger under Revenue."} reset={() => setScope("all")} />
-            : <Store key={scope} tab={storeTab} days={days} refreshed={m?.generated_at} filter={!scoped ? {kind:"all"} : storeTab === "products" && product ? { kind: "product", id: product.id, name: product.name } : filter} />)}
+            : <Store key={scope} tab={storeTab} days={days} refreshed={String(refreshed)} onCatalogChange={refresh} filter={!scoped ? {kind:"all"} : storeTab === "products" && product ? { kind: "product", id: product.id, name: product.name } : filter} />)}
           {at === "commerce/followups" && <FollowUps m={m} days={days} refreshed={refreshed} />}
           {at === "analytics/sales" && (m ? <AppSales m={m} /> : !error && <Skeleton />)}
           {at === "automation/workflows" && <Workflows m={m} ops={ops} go={go} />}

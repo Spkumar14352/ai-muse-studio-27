@@ -7,6 +7,7 @@ import { confirmDialog } from "./confirm";
 import { ago, count, rupees } from "./format";
 import type { SalesFilter } from "./product-scope";
 import { Icon, type IconName } from "./icons";
+import { listingAction, releaseMode, RELEASE_MODES } from "./release-lifecycle.mjs";
 
 export const CHECKOUT_BASE = "https://pay.prodxstore.com";
 export const STORE_BASE = "https://prodxstore.com";
@@ -34,7 +35,7 @@ type Product = {
   mrp_paise: number | null; deposit_paise: number | null; currency: string; gst_note: string | null; offer_badge: string | null;
   offer_ends_at: string | null; features: string[]; thank_you_url: string | null; is_active: boolean; category: string;
   image: string | null; gallery: string[]; badge: string | null; featured: boolean; display_order: number; show_in_store: boolean;
-  coming_soon: boolean; landing_url: string | null; external_checkout_url: string | null; billing_period: string;
+  coming_soon: boolean; cta_text?: string | null; sales_enabled?: boolean; updated_at?: string | null; landing_url: string | null; external_checkout_url: string | null; billing_period: string;
 };
 type Review = {
   id: string; product_id: string; customer_name: string; customer_email: string | null; rating: number; body: string;
@@ -117,7 +118,7 @@ async function loadData(): Promise<Data> {
 // ---------- shell ----------
 const isTest = (x: { payment_env?: string | null }) => x.payment_env === "test";
 
-export function Store({ tab, days, refreshed, filter }: { tab: StoreTab; days: number; refreshed?: string; filter: SalesFilter }) {
+export function Store({ tab, days, refreshed, filter, onCatalogChange }: { tab: StoreTab; days: number; refreshed?: string; filter: SalesFilter; onCatalogChange?: () => void }) {
   const [env, setEnv] = useState<"live" | "test">("live");
   const [d, setD] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +155,7 @@ export function Store({ tab, days, refreshed, filter }: { tab: StoreTab; days: n
     refunds: d.refunds.filter(r=>isTest(r)===(env==="test") && (!only || (r.order_id!=null && orderIds.has(r.order_id)))),
     products: only ? d.products.filter((p) => p.id === filter.id) : d.products,
   };
-  const ctx = { d: view, reload, say: setToast };
+  const ctx = { d: view, reload, say: setToast, onCatalogChange };
 
   return (
     <main className="grid">
@@ -183,7 +184,7 @@ export function Store({ tab, days, refreshed, filter }: { tab: StoreTab; days: n
     </main>
   );
 }
-type Ctx = { d: Data; reload: () => Promise<void>; say: (m: string) => void };
+type Ctx = { d: Data; reload: () => Promise<void>; say: (m: string) => void; onCatalogChange?: () => void };
 
 function StoreTiles({ d, days }: { d: Data; days: number }) {
   const ok = d.tx.filter((t) => t.status === "success");
@@ -477,12 +478,12 @@ function Customers({ d }: Ctx) {
 }
 
 // ---------- Products ----------
-function Products({ d, reload, say }: Ctx) {
+function Products({ d, reload, say, onCatalogChange }: Ctx) {
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
-  const buyLink = (p: Product) => p.external_checkout_url || `${CHECKOUT_BASE}/checkout/${p.slug}`;
+  const buyLink = (p: Product) => listingAction(p, CHECKOUT_BASE).url;
   return (
     <Card icon="product" title="Products" sub="Products marked “on website” appear on prodxstore.com straight away. INR products sell through Razorpay checkout; others link to their own page."
-      right={<button className="primary-sm" onClick={() => setEditing({ is_active: true, show_in_store: true, currency: "INR", features: [], gallery: [], category: "Creator Tools", billing_period: "one-time", gst_note: "incl. GST", display_order: d.products.length + 1 })}>+ New product</button>}>
+      right={<button className="primary-sm" onClick={() => setEditing({ is_active: false, show_in_store: false, currency: "INR", features: [], gallery: [], category: "Creator Tools", billing_period: "one-time", gst_note: "incl. GST", display_order: d.products.length + 1 })}>+ New product</button>}>
       <div className="table-scroll"><table>
         <thead><tr><th /><th>Product</th><th>Category</th><th className="num">Price</th><th className="num">MRP</th><th className="num">Deposit</th><th>On store</th><th>Checkout</th><th /></tr></thead>
         <tbody>{d.products.map((p) => (
@@ -490,25 +491,26 @@ function Products({ d, reload, say }: Ctx) {
             <td>{p.image ? <img className="thumb" src={p.image} alt="" /> : <span className="thumb empty" />}</td>
             <td><b>{p.name}</b>{p.badge && <span className="badge warn">{p.badge}</span>}<div className="muted small">/checkout/{p.slug}</div></td>
             <td>{p.category}</td>
-            <td className="num">{paise(p.price_paise, p.currency)}</td>
+            <td className="num">{p.coming_soon ? "Not for sale" : paise(p.price_paise, p.currency)}</td>
             <td className="num">{p.mrp_paise ? paise(p.mrp_paise, p.currency) : "—"}</td>
             <td className="num">{p.deposit_paise ? paise(p.deposit_paise, p.currency) : "—"}</td>
-            <td>{!p.is_active ? <span className="badge bad">switched off</span> : p.coming_soon ? <span className="badge warn">coming soon</span> : p.show_in_store ? <span className="badge good">on website</span> : <span className="badge warn">not on website</span>}</td>
-            <td className="muted small">{p.external_checkout_url ? "Own page" : p.currency === "INR" ? "Razorpay" : "—"}</td>
+            <td>{!p.is_active ? <span className="badge bad">switched off</span> : p.show_in_store ? <span className="badge good">on website</span> : <span className="badge warn">not on website</span>}</td>
+            <td className="muted small">{p.coming_soon ? RELEASE_MODES[releaseMode(p) as keyof typeof RELEASE_MODES] : p.external_checkout_url ? "Own page" : p.currency === "INR" ? (p.sales_enabled === false ? "Sales disabled" : "Razorpay") : "—"}</td>
             <td className="row-actions">
-              <button onClick={() => void copy(buyLink(p), say)}><Icon name="copy" size={14} />Copy buy link</button>
+              {buyLink(p) && <button onClick={() => void copy(buyLink(p)!, say)}><Icon name="copy" size={14} />Copy public action</button>}
               <a className="btn" href={`${STORE_BASE}/product/${p.slug}`} target="_blank" rel="noreferrer"><Icon name="view" size={14} />View</a>
               <button onClick={() => setEditing(p)}><Icon name="edit" size={14} />Edit</button>
             </td>
           </tr>))}
         </tbody></table></div>
       {editing && <ProductEditor p={editing} all={d.products} onClose={() => setEditing(null)}
-        onSaved={async () => { setEditing(null); await reload(); say("Saved — live on prodxstore.com"); }} />}
+        onSaved={async () => { setEditing(null); await reload(); onCatalogChange?.(); say("Saved — storefront catalogue updated"); }} />}
     </Card>
   );
 }
 
 function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all: Product[]; onClose: () => void; onSaved: () => Promise<void> }) {
+  const managed = !!p.id && !!p.coming_soon && Object.values(RELEASE_MODES).includes(p.cta_text ?? "");
   const r = (v: number | null | undefined) => (v ? String(v / 100) : "");
   const local = (iso: string | null | undefined) => iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
   const [f, setF] = useState({
@@ -553,11 +555,20 @@ function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all:
       updated_at: new Date().toISOString(),
     };
     if (!/^[a-z0-9-]+$/.test(row.slug)) return setErr("URL slug: lowercase letters, numbers and dashes only.");
-    if (row.currency !== "INR" && !row.external_checkout_url) return setErr("Razorpay checkout sells INR only — add an external checkout URL for USD products.");
+    if (row.currency !== "INR" && !row.external_checkout_url && !row.coming_soon) return setErr("Razorpay checkout sells INR only — add an external checkout URL for USD products.");
+    if (!Number.isSafeInteger(row.price_paise) || row.price_paise <= 0) return setErr("Price must be a positive amount (existing catalogue constraint).");
     if (row.deposit_paise && row.deposit_paise >= row.price_paise) return setErr("Deposit must be less than the price.");
+    if ((row.is_active !== p.is_active || row.show_in_store !== p.show_in_store) && (row.is_active && row.show_in_store) && !window.confirm("Make this product visible on the public storefront?")) return;
     setBusy(true);
-    const { error } = p.id ? await supabase.from("pxs_products").update(row).eq("id", p.id) : await supabase.from("pxs_products").insert(row);
+    let result;
+    if(p.id){
+      let update=supabase.from("pxs_products").update(row).eq("id",p.id);
+      update=p.updated_at?update.eq("updated_at",p.updated_at):update.is("updated_at",null);
+      result=await update.select("id").maybeSingle();
+    } else result=await supabase.from("pxs_products").insert(row).select("id").single();
+    const {error,data}=result;
     setBusy(false);
+    if(!error&&!data)return setErr("Listing changed. Cancel and refresh before saving.");
     if (error) return setErr(error.code === "23505" ? "That URL slug is already used by another product." : error.message);
     await onSaved();
   };
@@ -590,7 +601,7 @@ function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all:
           </div></label>
         <label className="field"><span>Gallery images (one URL per line)</span><textarea rows={2} value={f.gallery} onChange={set("gallery")} /></label>
         <div className="row2">
-          {T({ label: "Price", k: "price", type: "number", step: "0.01", min: "0", required: true })}
+          {T({ label: managed ? "Internal price placeholder (not displayed or charged)" : "Price", k: "price", type: "number", step: "0.01", min: "0.01", required: true })}
           <label className="field"><span>Currency</span><select value={f.currency} onChange={set("currency")}><option>INR</option><option>USD</option></select></label>
         </div>
         <div className="row2">
@@ -611,9 +622,9 @@ function ProductEditor({ p, all, onClose, onSaved }: { p: Partial<Product>; all:
         </div>
         <label className="field"><span>Features (one per line)</span><textarea rows={4} value={f.features} onChange={set("features")} /></label>
         {T({ label: "Landing page URL (optional)", k: "landing_url" })}
-        {T({ label: "External checkout URL (blank = sell with Razorpay here)", k: "external_checkout_url" })}
+        {T({ label: "External checkout URL (blank = sell with Razorpay here)", k: "external_checkout_url", disabled: managed })}
         {T({ label: "After-payment redirect URL (download / thank-you page)", k: "thank_you_url" })}
-        <div className="checks">{C({ label: "Live", k: "is_active" })}{C({ label: "Show on prodxstore.com", k: "show_in_store" })}{C({ label: "Featured", k: "featured" })}{C({ label: "Coming soon", k: "coming_soon" })}</div>
+        <div className="checks">{C({ label: "Live", k: "is_active" })}{C({ label: "Show on prodxstore.com", k: "show_in_store" })}{C({ label: "Featured", k: "featured" })}{managed ? <span className="muted small">Release action managed in Product Center; store checkout remains locked.</span> : C({ label: "Coming soon", k: "coming_soon" })}</div>
         {err && <p className={err === "Uploading…" ? "muted small" : "tone-bad small"}>{err}</p>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary-sm" disabled={busy}>{busy ? "Saving…" : "Save"}</button></div>
       </form>

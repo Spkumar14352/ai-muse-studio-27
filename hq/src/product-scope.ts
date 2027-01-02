@@ -7,7 +7,7 @@ export type Scope = string;
 export type StoreProductRef = {
   id: string; name: string; slug: string; is_active: boolean; show_in_store: boolean;
   coming_soon?: boolean; category?: string | null; landing_url?: string | null;
-  external_checkout_url?: string | null; currency?: string | null;
+  external_checkout_url?: string | null; currency?: string | null; cta_text?: string | null; sales_enabled?: boolean | null; updated_at?: string | null; featured?: boolean;
 };
 export type SalesFilter = { kind: "all" } | { kind: "business"; id: string } |
   { kind: "product"; id: string; name: string } | { kind: "unavailable"; reason: string };
@@ -40,7 +40,7 @@ const canonical = (value: string | null | undefined) => {
   return url.pathname === "/" && !url.search && !url.hash ? url.origin : null;
 };
 const candidates = (row: StoreProductRef) => APPLICATIONS.filter(a =>
-  (a.slug && a.slug === row.slug) || (a.website && canonical(row.landing_url) === a.website));
+  (row.slug === "ecosystem-" + a.key) || (a.slug && a.slug === row.slug) || (a.website && canonical(row.landing_url) === a.website));
 function linkedApp(row: StoreProductRef, store: StoreProductRef[]): AppIdentity | undefined {
   const matches = candidates(row);
   if (matches.length !== 1) return;
