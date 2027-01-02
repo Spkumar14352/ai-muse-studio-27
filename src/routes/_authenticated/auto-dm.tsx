@@ -1,6 +1,6 @@
 // Auto DM — comment-to-DM and DM keyword replies for Instagram and Facebook Pages.
 // Shows a "Coming soon" board to users until the Meta app and webhook token are
-// set up (admins always see the full page plus a setup checklist).
+// set up and AUTO_DM_LAUNCHED=true (admins always see the full page plus a setup checklist).
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -121,7 +121,13 @@ function AutoDmPage() {
   return (
     <div className="max-w-5xl space-y-8">
       <Header />
-      {!status.live && <AdminSetup metaApp={status.metaApp} webhookToken={status.webhookToken} />}
+      {!status.live && (
+        <AdminSetup
+          metaApp={status.metaApp}
+          webhookToken={status.webhookToken}
+          launched={status.launched}
+        />
+      )}
       <Workspace />
     </div>
   );
@@ -209,7 +215,15 @@ function Locked() {
   );
 }
 
-function AdminSetup({ metaApp, webhookToken }: { metaApp: boolean; webhookToken: boolean }) {
+function AdminSetup({
+  metaApp,
+  webhookToken,
+  launched,
+}: {
+  metaApp: boolean;
+  webhookToken: boolean;
+  launched: boolean;
+}) {
   const Item = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => (
     <li className="flex items-start gap-2">
       {ok ? (
@@ -242,6 +256,9 @@ function AdminSetup({ metaApp, webhookToken }: { metaApp: boolean; webhookToken:
         <Item ok={false}>
           App Review: Advanced Access for instagram_manage_messages, instagram_manage_comments,
           pages_messaging, pages_manage_metadata, pages_manage_engagement.
+        </Item>
+        <Item ok={launched}>
+          After App Review is approved: <code>AUTO_DM_LAUNCHED=true</code> in Vercel, then redeploy.
         </Item>
       </ul>
       <p className="text-muted-foreground">
@@ -404,6 +421,12 @@ function Workspace() {
             <Plus className="w-4 h-4" /> New rule
           </Button>
         </div>
+        {rules.length > 1 && (
+          <p className="text-xs text-muted-foreground">
+            One rule answers each comment: a rule for that post first, then a keyword rule, then
+            “any comment”.
+          </p>
+        )}
         {rules.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No rules yet. Example: comment “GUIDE” → DM “Here's the free guide 👇” with your link.

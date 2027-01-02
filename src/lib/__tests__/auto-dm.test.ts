@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { createHmac } from "node:crypto";
 import {
   ruleMatches,
+  pickRule,
+  publicReplyGate,
   parseWebhook,
   verifyMetaSignature,
   hasDmScopes,
@@ -38,6 +40,36 @@ describe("ruleMatches", () => {
   it("any_comment ignores keywords; empty keyword lists never match", () => {
     expect(ruleMatches(kw([], { trigger: "any_comment" }), "nice")).toBe(true);
     expect(ruleMatches(kw([]), "nice")).toBe(false);
+  });
+});
+
+describe("pickRule", () => {
+  const C = ["comment_keyword", "any_comment"];
+  const any = { id: "any", ...kw([], { trigger: "any_comment" }) };
+  const word = { id: "word", ...kw(["guide"]) };
+  const post = { id: "post", ...kw([], { trigger: "any_comment", media_id: "m1" }) };
+  const postWord = { id: "postWord", ...kw(["guide"], { media_id: "m1" }) };
+
+  it("a newer keyword rule beats an older any-comment rule", () => {
+    expect(pickRule([any, word], C, "GUIDE please", "m9")?.id).toBe("word");
+    expect(pickRule([any, word], C, "nice", "m9")?.id).toBe("any");
+  });
+  it("a rule for the post beats rules for all posts", () => {
+    expect(pickRule([any, word, post], C, "guide", "m1")?.id).toBe("post");
+    expect(pickRule([any, word, post, postWord], C, "guide", "m1")?.id).toBe("postWord");
+  });
+  it("ties go to the oldest; wrong trigger or no match gives nothing", () => {
+    expect(pickRule([word, { ...word, id: "newer" }], C, "guide")?.id).toBe("word");
+    expect(pickRule([word], ["dm_keyword"], "guide")).toBeUndefined();
+    expect(pickRule([word], C, "nice")).toBeUndefined();
+  });
+});
+
+describe("publicReplyGate", () => {
+  it("only replies publicly once the DM was sent", () => {
+    expect(publicReplyGate("sent")).toBe("send");
+    for (const s of ["queued", "sending"]) expect(publicReplyGate(s)).toBe("wait");
+    for (const s of ["failed", "skipped", undefined]) expect(publicReplyGate(s)).toBe("skip");
   });
 });
 

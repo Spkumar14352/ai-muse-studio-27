@@ -5,11 +5,11 @@ import { PublicShell } from "@/components/public-shell";
 
 export const LEGAL_UPDATED = "18 November 2026";
 
-export function LegalPage({ title, intro, children }: { title: string; intro: ReactNode; children: ReactNode }) {
+export function LegalPage({ title, intro, updated = LEGAL_UPDATED, children }: { title: string; intro: ReactNode; updated?: string; children: ReactNode }) {
   return (
     <PublicShell>
       <article className="max-w-3xl mx-auto px-6 py-14">
-        <div className="text-xs uppercase tracking-wider text-muted-foreground">Last updated {LEGAL_UPDATED}</div>
+        <div className="text-xs uppercase tracking-wider text-muted-foreground">Last updated {updated}</div>
         <h1 className="mt-2 text-4xl font-bold">{title}</h1>
         <div className="mt-4 text-muted-foreground leading-relaxed">{intro}</div>
         <div className="mt-10 space-y-10 legal-body">{children}</div>
